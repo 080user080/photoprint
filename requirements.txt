@@ -1,3 +1,6 @@
+# Увага: потрібен OpenCV 4.x. У OpenCV 5 прибрано CascadeClassifier, на якому
+# працює детекція обличчя (processing/diagnostics.py) — без міграції на
+# FaceDetectorYN оновлюватися до 5.x не можна.
 opencv-python>=4.8
 numpy>=1.24
 Pillow>=10.0
