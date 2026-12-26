@@ -1,5 +1,5 @@
 @echo off
-cd /d "d:\Python\Print_COPY\photoprint\"
+cd /d "D:\Python\Print_COPY"
 
 echo Checking for changes...
 

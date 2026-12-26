@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-cd /d "d:\Python\Print_COPY\photoprint\photoprint-main"
+cd /d "D:\Python\Print_COPY"
 
 :: Перевірка чи є .git (на випадок якщо папка .git видалена)
 if not exist ".git" (

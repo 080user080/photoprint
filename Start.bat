@@ -1,6 +1,22 @@
 @echo off
+chcp 65001 >nul
+cd /d "D:\Python\Print_COPY"
 
-cd /d d:\Python\Print_COPY\photoprint
+if /i "%~1"=="--backup" goto :backup
 
 python main.py
+exit /b %ERRORLEVEL%
 
+:backup
+echo === Коміт і пуш на GitHub ===
+git add -A
+git diff --cached --quiet
+if errorlevel 1 (
+    git commit -m "auto: backup %date% %time%"
+) else (
+    echo Немає змін для коміту.
+)
+git push origin main
+echo.
+echo === Готово ===
+timeout /t 3
