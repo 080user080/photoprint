@@ -170,11 +170,10 @@ auto: <що зроблено> — фінал (той самий формат, щ
 -Найважчі (виміряно 26.12.2026 у .venv): test_image_utils.py::test_cache_max_size — 0,36 с; test_shadow_remove_large.py::test_coarse_pass_can_be_disabled — 0,32 с; test_image_utils.py::test_cache_lru_order — 0,31 с; test_shadow_remove.py::TestBenchmark::test_benchmark_800x800 — 0,18 с. Решта — соті частки секунди.
 -Якщо таймаут спрацював, не перезапускай той самий набір, а звузь його до потрібних тестів.
 
-Базовий стан тестів на 26.12.2026: 445 passed / 0 failed — але лише при запуску в проєктному
-середовищі .venv (у ньому OpenCV 4.x і rawpy). Команда запуску тестів:
+Базовий стан тестів на 27.12.2026: 445 passed / 0 failed у проєктному середовищі .venv
+(там OpenCV 5.1 і rawpy; перевірено й на OpenCV 4.14 — теж 445/445). Команда запуску:
 `.venv\Scripts\python.exe -m pytest -q tests/unit`. Системний Python 3.12 для проєкту
-непридатний (OpenCV 5.1-headless без CascadeClassifier, rawpy відсутній) — 13 падінь там
-не вважати регресією коду.
+непридатний (OpenCV 5.1-headless, rawpy відсутній) — падіння там не вважати регресією коду.
 
 
 Обери набір тестових сценаріїв **виходячи з природи зміни**, а не за уніфікованим чек-листом:

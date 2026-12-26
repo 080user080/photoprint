@@ -17,8 +17,11 @@
 - `pipeline.py` — єдина точка входу для GUI (run_autofix, run_full_auto, ручні корекції).
 - `doc_classifier.py` — класифікація типу: bw_document / color_document / photo.
 - `autofix.py` — автоматична корекція під фото документів.
-- `diagnostics.py` — діагностика зображення (градієнт, контраст, яскравість, розмиття)
-  + детекція обличчя (Haar cascade — потребує OpenCV 4.x).
+- `diagnostics.py` — діагностика зображення (градієнт, контраст, яскравість, розмиття);
+  `detect_face` — тонкий делегат до `face_detect.py`.
+- `face_detect.py` — детекція обличчя (YuNet через FaceDetectorYN; модель
+  models/face_detection_yunet.onnx). Працює з OpenCV 4.x і 5.x; синглтон + lock
+  (batch-обробка йде паралельними потоками).
 - `perspective.py` — перспективна корекція: авто-детекція, ручна, 4-точковий warp.
 - `shadow_remove.py` — видалення градієнтних тіней через background estimation.
 - `shadow_highlight.py` — висвітлення тіней (LAB).
@@ -29,8 +32,9 @@
 - `white_background.py` — автоматичне білізнення фону документа.
 - `text_mask.py` — детектор текстових/однотонних областей.
 - `detail_map.py` — карта деталізації зображення.
-- `deskew.py` — зарезервовано: вимірювання та виправлення нахилу. У поточній
-  crop+перспективній архітектурі найчастіше покривається warp'ом (див. TODO.md).
+- `deskew.py` — вимірювання та виправлення нахилу (HoughLinesP). Викликається
+  pipeline після перспективної корекції; формат HoughLinesP нормалізується
+  під OpenCV 4.x/5.x.
 
 ## gui/ — інтерфейс (PyQt6)
 - `main_window.py` — головне вікно: черга, кнопки, фонові задачі. (Великий — декомпозиція
@@ -61,6 +65,11 @@
 ## tools/ — допоміжні засоби розробки
 - `standalone/shadow_remove_gui.py` — окреме GUI для тестування shadow_remove
   (деталі — у tools/standalone/README.md).
+
+## models/
+- `face_detection_yunet.onnx` (~227 КБ) — модель детекції обличчя YuNet.
+  Завантажена з opencv_zoo через Git LFS (media.githubusercontent), скоммічена
+  у репо — рантайм-завантажень немає, програма працює офлайн.
 
 ## tests/
 - `unit/` — unit-тести (pytest; CI запускає на ubuntu).

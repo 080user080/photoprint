@@ -61,9 +61,12 @@ def measure_skew_angle(image: np.ndarray) -> float:
     if lines is None or len(lines) < 3:
         return 0.0
 
+    # Формат HoughLinesP різний у версіях OpenCV: 4.x — (N, 1, 4), 5.x — (N, 4).
+    # Нормалізуємо reshape, щоб unpacking працював в обох.
+    lines = lines.reshape(-1, 4)
+
     angles = []
-    for line in lines:
-        x1, y1, x2, y2 = line[0]
+    for x1, y1, x2, y2 in lines:
         dx = x2 - x1
         dy = y2 - y1
         angle = np.degrees(np.arctan2(dy, dx))
