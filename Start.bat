@@ -4,7 +4,12 @@ cd /d "D:\Python\Print_COPY"
 
 if /i "%~1"=="--backup" goto :backup
 
-python main.py
+:: Запуск через проєктне середовище .venv; якщо його немає — системний python
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" main.py
+) else (
+    python main.py
+)
 exit /b %ERRORLEVEL%
 
 :backup
