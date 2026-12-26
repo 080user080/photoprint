@@ -19,4 +19,4 @@ if errorlevel 1 (
 git push origin main
 echo.
 echo === Готово ===
-timeout /t 3
+ping -n 4 127.0.0.1 >nul
