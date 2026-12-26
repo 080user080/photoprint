@@ -84,6 +84,9 @@ photoprint/
 │   ├── controls.py            # Слайдери та кнопки керування
 │   └── settings_window.py     # Вікно налаштувань
 │
+├── плани/
+│   └── *.md                   # Плани завдань
+│
 └── utils/
     ├── file_utils.py          # Робота з файлами
     ├── image_utils.py         # Утиліти numpy/OpenCV
