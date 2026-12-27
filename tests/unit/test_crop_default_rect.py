@@ -132,11 +132,12 @@ class TestOnCropSessionRequested:
         w = _make_window()
         base = np.zeros((50, 40, 3), dtype=np.uint8)
         w._base = base
-        w._crop_source = None
+        w._crop_source = base.copy()
+        w._crop_source_origin = base
         w._crop_default_corners_full = np.array([
             [0, 0], [39, 0], [39, 49], [0, 49]
         ], dtype=np.float32)
-        w._crop_default_corners_base_id = id(base)
+        w._crop_default_corners_base_id = id(w._crop_source)
         w._crop_detection_in_progress = False
         # Мок preview._before.set_crop_rect
         calls = []
@@ -145,7 +146,6 @@ class TestOnCropSessionRequested:
                 "set_crop_rect": lambda self, pts: calls.append(pts),
                 "set_crop_ready": lambda self, ready: None,
             })(),
-            "set_before": lambda self, img: None,
         })()
         monkeypatch.setattr(preview_points, "corners_to_preview_pts",
                             lambda corners, source: [QPoint(int(c[0]), int(c[1])) for c in corners])
@@ -171,7 +171,6 @@ class TestOnCropSessionRequested:
                 "set_crop_rect": lambda self, pts: calls.append(pts),
                 "set_crop_ready": lambda self, ready: None,
             })(),
-            "set_before": lambda self, img: None,
         })()
         monkeypatch.setattr(preview_points, "corners_to_preview_pts",
                             lambda corners, source: [QPoint(int(c[0]), int(c[1])) for c in corners])
@@ -218,10 +217,27 @@ class TestCropSource:
         w._crop_source = None
         assert crop_session.ensure_source(w) is None
 
-    def test_before_panel_shows_source_not_orig(self, monkeypatch):
-        """Регресія: «До» на час crop-сесії показує джерело кадрування
-        (базу з корекціями), а не оригінал — інакше координати рамки
-        не збігаються з показаним зображенням."""
+    def test_source_recreated_when_base_replaced(self):
+        """Регресія: коли `_base` замінений новим об'єктом (коміт кадрування,
+        warp перспективи), застаріле джерело попередньої сесії має бути
+        замінене новим — інакше кадрування братиме минулий стан і втратить
+        свіжі корекції."""
+        w = _make_window()
+        w._base = np.zeros((20, 15, 3), dtype=np.uint8)
+        w._crop_source = None
+
+        first = crop_session.ensure_source(w)
+        w._base = np.full((20, 15, 3), 7, dtype=np.uint8)   # новий об'єкт
+
+        second = crop_session.ensure_source(w)
+        assert second is not first
+        assert second.max() == 7
+        assert w._crop_source is second
+
+    def test_before_panel_stays_original(self, monkeypatch):
+        """Регресія: crop-сесія НЕ підміняє панель «До» — вона завжди
+        показує оригінал файлу, навіть коли джерелом кадрування є
+        `_base` із корекціями."""
         w = _make_window()
         w._orig = np.zeros((50, 40, 3), dtype=np.uint8)
         base = np.full((20, 15, 3), 7, dtype=np.uint8)
@@ -242,8 +258,37 @@ class TestCropSource:
 
         w._on_crop_session_requested()
 
-        assert len(shown) == 1
-        assert shown[0].shape[:2] == base.shape[:2]   # розміри бази, не оригіналу
+        assert shown == []   # «До» не підмінювалася
+
+    def test_frame_corners_mapped_to_orig_space(self, monkeypatch):
+        """Коли розміри джерела (бази з корекціями) відрізняються від
+        оригіналу на «До», рамка перераховується в простір оригіналу
+        (пропорційний перенос — зразок show_perspective_points)."""
+        w = _make_window()
+        w._orig = np.zeros((50, 40, 3), dtype=np.uint8)   # h=50, w=40
+        base = np.zeros((20, 15, 3), dtype=np.uint8)      # h=20, w=15
+        w._base = base
+        w._crop_source = None
+        w._crop_default_corners_full = None
+        w._crop_default_corners_base_id = None
+        calls = []
+        w._preview = type("P", (), {
+            "_before": type("B", (), {
+                "set_crop_rect": lambda self, pts: calls.append(pts),
+                "set_crop_ready": lambda self, ready: None,
+            })(),
+            "set_before": lambda self, img: None,
+        })()
+        monkeypatch.setattr(preview_points, "corners_to_preview_pts",
+                            lambda corners, source: [QPoint(int(c[0]), int(c[1])) for c in corners])
+
+        w._on_crop_session_requested()
+
+        # Весь кадр джерела (14, 19) → пропорційно в оригінал:
+        # x: 14 * 40/15 = 37.33 → 37; y: 19 * 50/20 = 47.5 → 47
+        assert len(calls) == 1
+        assert calls[0][0] == QPoint(0, 0)
+        assert calls[0][2] == QPoint(37, 47)
 
 # ---------------------------------------------------------------------------
 # ImageLabel.set_crop_rect

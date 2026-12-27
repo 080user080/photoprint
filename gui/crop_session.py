@@ -33,14 +33,61 @@ def ensure_source(window) -> Optional[np.ndarray]:
     Джерело — поточний `_base` (усі зроблені корекції: перспективу,
     autofix тощо), а не оригінал файлу: інакше кадрування мовчки
     скидало б накопичені корекції, і «Після» поверталось до оригіналу.
-    Протягом одного файлу джерело стабільне: створюється один раз,
-    скидається при перемиканні файлу.
+
+    Джерело оновлюється щоразу, коли `_base` замінений новим
+    об'єктом (коміт кадрування, warp перспективи, undo): застаріле
+    джерело попередньої сесії кадрувало б з минулого стану і втрачало
+    свіжі корекції. `_base` ніколи не змінюється на місці, тож
+    ідентичність об'єкта — надійна ознака застарілого джерела.
     """
-    if window._crop_source is None:
-        if window._base is None:
-            return None
+    if window._base is None:
+        return None
+    try:
+        origin = getattr(window, "_crop_source_origin", None)
+    except RuntimeError:  # тестове вікно без __init__
+        origin = None
+    if window._crop_source is None or origin is not window._base:
         window._crop_source = window._base.copy()
+        window._crop_source_origin = window._base
     return window._crop_source
+
+
+def _display_image(window, source):
+    """Зображення, яке зараз показує панель «До» — завжди оригінал файлу.
+
+    Рамка кадрування малюється на «До», тому всі координати рамки
+    прив'язані до того, що там показано, а не до джерела кадрування.
+    """
+    try:
+        orig = getattr(window, "_orig", None)
+    except RuntimeError:  # тестове вікно без __init__
+        orig = None
+    return orig if orig is not None else source
+
+
+def _set_frame(window, source, corners_full) -> None:
+    """Ставить рамку на панелі «До»: кути у просторі джерела → простір «До».
+
+    Коли розміри джерела й оригіналу збігаються (autofix змінює лише
+    пікселі) — перенесення тотожне. Коли відрізняються (warp перспективи,
+    попередній crop) — пропорційний перенос, зразок `show_perspective_points`.
+    """
+    display = _display_image(window, source)
+    display_corners = preview_points.scale_corners_between_spaces(
+        corners_full, source.shape, display.shape
+    )
+    window._preview._before.set_crop_rect(
+        preview_points.corners_to_preview_pts(display_corners, display)
+    )
+
+
+def _points_to_source_corners(window, source, points) -> np.ndarray:
+    """Зворотне перерахування: точки прев'ю «До» → простір джерела кадрування."""
+    display = _display_image(window, source)
+    corners = preview_points.preview_pts_to_corners(points, display)
+    return preview_points.scale_corners_between_spaces(
+        corners, display.shape, source.shape
+    )
 
 
 def cleanup_detect_thread(window) -> None:
@@ -72,16 +119,13 @@ def on_session_requested(window) -> None:
     source = ensure_source(window)
     if source is None:
         return
-    # «До» показує джерело кадрування: коли корекції вже в `_base`
-    # (база ≠ оригіналу), координати рамки мають збігатися з тим
-    # зображенням, яке бачить користувач.
-    window._preview.set_before(image_utils.make_preview(source))
+    # Панель «До» не замінюється: вона завжди показує оригінал файлу.
+    # Джерелом кадрування є `_base` (з корекціями), тому координати
+    # рамки перераховуються між простором джерела і простором «До».
     base_id = id(source)
     if (window._crop_default_corners_full is not None
             and window._crop_default_corners_base_id == base_id):
-        window._preview._before.set_crop_rect(
-            preview_points.corners_to_preview_pts(window._crop_default_corners_full, source)
-        )
+        _set_frame(window, source, window._crop_default_corners_full)
         window._preview._before.set_crop_ready(True)
         return
 
@@ -90,9 +134,7 @@ def on_session_requested(window) -> None:
     corners_full = preview_points.full_frame_crop_corners(source)
     window._crop_default_corners_full = corners_full.copy()
     window._crop_default_corners_base_id = base_id
-    window._preview._before.set_crop_rect(
-        preview_points.corners_to_preview_pts(corners_full, source)
-    )
+    _set_frame(window, source, corners_full)
     window._preview._before.set_crop_ready(True)
 
 
@@ -143,13 +185,15 @@ def on_preview_changed(window, _points: list) -> None:
     if len(crop_pts_preview) != 4 or len(persp_pts_preview) != 4:
         return
     try:
-        crop_corners_full = preview_points.preview_pts_to_corners(crop_pts_preview, source)
+        crop_corners_full = _points_to_source_corners(
+            window, source, crop_pts_preview
+        )
         cropped = pipeline.run_crop_rect(source, crop_corners_full)
         if all(not detached for detached in persp_detached):
             result = cropped
         else:
-            persp_corners_full = preview_points.preview_pts_to_corners(
-                persp_pts_preview, source
+            persp_corners_full = _points_to_source_corners(
+                window, source, persp_pts_preview
             )
             x_min = float(crop_corners_full[:, 0].min())
             y_min = float(crop_corners_full[:, 1].min())
@@ -177,13 +221,15 @@ def on_session_committed(window) -> None:
         return
 
     try:
-        crop_corners_full = preview_points.preview_pts_to_corners(crop_pts_preview, source_snapshot)
+        crop_corners_full = _points_to_source_corners(
+            window, source_snapshot, crop_pts_preview
+        )
         cropped = pipeline.run_crop_rect(source_snapshot, crop_corners_full)
         if all(not detached for detached in persp_detached):
             final = cropped
         else:
-            persp_corners_full = preview_points.preview_pts_to_corners(
-                persp_pts_preview, source_snapshot
+            persp_corners_full = _points_to_source_corners(
+                window, source_snapshot, persp_pts_preview
             )
             x_min = float(crop_corners_full[:, 0].min())
             y_min = float(crop_corners_full[:, 1].min())
@@ -216,9 +262,9 @@ def on_session_committed(window) -> None:
         window._base_for_perspective = None
         window._perspective_corners = None
         window._perspective_cached_result = None
-        # «До» та crop-рамка лишаються у координатах crop_source.
-        # Це дозволяє повторно змінювати вже вибрану область без
-        # підміни зображення у панелі «До».
+        # «До» не змінюється: лишається оригінал файлу. Наступна
+        # crop-сесія возьме свіже джерело з нового `_base` (захист
+        # застарілого джерела в ensure_source).
         window._clear_edit_mode()
 
     after_crop_action = window._settings.get("after_crop_action")
