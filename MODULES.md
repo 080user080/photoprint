@@ -31,6 +31,7 @@
 - `shadow_highlight.py` — Висвітлення тіней (Shadow Highlight).
 - `shadow_remove.py` — Видалення тіней з документів через background estimation.
 - `sharpen.py` — Різкість зображення (Unsharp Mask).
+- `six_grid_recipes.py` — Рецепти п'яти варіантів обробки для режиму перегляду «шість квадратів».
 - `text_mask.py` — Детектор текстових/однотонних областей на зображенні документа.
 - `white_background.py` — Модуль автоматичного білізнення фону для документів.
 
