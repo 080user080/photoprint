@@ -5,9 +5,37 @@
 
 import configparser
 import os
+import shutil
+import sys
 import tempfile
 
-_DEFAULT_PATH = os.path.join(os.path.dirname(__file__), "settings.ini")
+
+def _default_settings_path() -> str:
+    """
+    Шлях до settings.ini.
+
+    Джерельна версія: поруч із модулем (config/settings.ini).
+    .exe (frozen): %APPDATA%/PhotoPrint/settings.ini — в onefile-режимі каталог
+    розпакування тимчасовий, тож зміни налаштувань усередині exe втрачалися
+    б після кожного перезапуску. При першому запуску .exe вбудований
+    settings.ini (якщо є в розпакуванні) копіюється в нове місце.
+    """
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.ini")
+    if not getattr(sys, "frozen", False):
+        return here
+    appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
+    folder = os.path.join(appdata, "PhotoPrint")
+    target = os.path.join(folder, "settings.ini")
+    if not os.path.exists(target) and os.path.exists(here):
+        os.makedirs(folder, exist_ok=True)
+        try:
+            shutil.copyfile(here, target)
+        except OSError:
+            pass
+    return target
+
+
+_DEFAULT_PATH = _default_settings_path()
 
 # Константи для default налаштувань
 DEFAULT_WINDOW_WIDTH = 1100

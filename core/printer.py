@@ -1,5 +1,5 @@
 """
-Відправка зображення на друк через priPrinter (або будь-який принтер системи).
+Відправка зображення на друк через win32print (pywin32) на будь-який принтер системи.
 Не залежить від GUI та processing модулів.
 """
 
@@ -18,7 +18,7 @@ TEMP_FILE_PREFIX = "photoprint_"
 TEMP_FILE_SUFFIX = ".jpg"
 SHELLEXECUTE_SUCCESS_MIN = 32
 TEMP_FILE_DELETE_DELAY_SEC = 5.0
-PRINT_SUBPROCESS_TIMEOUT_SEC = 30.0  # максимум на відправку задачі (mspaint/lp)
+PRINT_SUBPROCESS_TIMEOUT_SEC = 30.0  # максимум на відправку задачі (lp)
 
 
 def _save_temp_jpg(image: np.ndarray, quality: int = DEFAULT_JPG_QUALITY) -> str:
@@ -56,8 +56,8 @@ def print_image(image: np.ndarray, printer_name: str = "", jpg_quality: int = DE
     """
     Відправляє зображення на друк.
 
-    Windows: використовує ShellExecute з дієсловом 'print' або
-             mspaint /pt для вибраного принтера.
+    Windows: win32print на заданий принтер; якщо принтер не заданий —
+             ShellExecute 'print' (системна асоціація файлу).
     Linux/Mac: lp команда (для розробки/тестування).
 
     Кидає RuntimeError якщо не вдалося надіслати.
@@ -155,59 +155,59 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
 
 def _print_windows(path: str, printer_name: str) -> None:
     """
-    Друк на Windows.
-    Ланцюжок fallback:
-      1. win32print (якщо pywin32 доступний) — надійний друк
-      2. mspaint /pt (якщо printer_name задано)
-      3. ShellExecute 'print' (якщо printer_name не задано)
+    Друк на Windows через win32print (pywin32) на заданий принтер.
+
+    Якщо принтер не заданий — ShellExecute 'print' (система сама обирає
+    программу, пов'язану з файлом).
+
+    mspaint як fallback свідомо НЕ використовується: сучасний Paint ігнорує
+    прапорець '/pt' — просто відкриває вікно і не друкує (перевірено на
+    Windows 10/11). Замість цього — зрозуміла помилка з переліком принтерів.
     """
     logger = get_logger(__name__)
-    import ctypes
 
-    # 1. Спробувати win32print (якщо pywin32 доступний)
+    if not printer_name:
+        # принтер не заданий — делегуємо системі
+        import ctypes
+        ret = ctypes.windll.shell32.ShellExecuteW(None, "print", path, None, None, 1)
+        if ret <= SHELLEXECUTE_SUCCESS_MIN:
+            logger.error(f"ShellExecute 'print' повернув код {ret}")
+            raise RuntimeError(f"ShellExecute 'print' повернув код {ret}")
+        logger.info("Друк через ShellExecute успішний")
+        return
+
+    try:
+        import win32print
+    except ImportError as e:
+        logger.error("win32print недоступний — pywin32 не встановлено")
+        raise RuntimeError(
+            "Друк неможливий: немає pywin32 (win32print).\n"
+            "Встановіть pywin32 або, якщо це .exe — перекладіть його у склад збірки."
+        ) from e
+
+    # Якщо принтера немає в системі — зрозуміла помилка зі списком доступних,
+    # замість незрозумілого коду від win32print
+    try:
+        items = win32print.EnumPrinters(
+            win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS, None, 1
+        )
+        available = [p[2] for p in items]
+    except Exception:
+        available = []
+    if available and printer_name.casefold() not in {a.casefold() for a in available}:
+        logger.error(f"Принтер '{printer_name}' не знайдено. Доступні: {available}")
+        raise RuntimeError(
+            f"Принтер '{printer_name}' не знайдено.\n"
+            f"Доступні принтери: {', '.join(available)}.\n"
+            "Оберіть принтер у Налаштуваннях."
+        )
+
     try:
         _print_windows_win32(path, printer_name)
         logger.info("Друк через win32print успішний")
-        return
-    except ImportError:
-        logger.info("pywin32 не встановлено, використовуємо fallback")
     except Exception as e:
-        logger.warning(f"win32print не вдалося: {e}, використовуємо fallback")
-
-    # 2. mspaint /pt (якщо printer_name задано)
-    if printer_name:
-        try:
-            result = subprocess.run(
-                ["mspaint", "/pt", path, printer_name],
-                capture_output=True, text=True,
-                timeout=PRINT_SUBPROCESS_TIMEOUT_SEC,
-            )
-        except subprocess.TimeoutExpired:
-            logger.error(f"mspaint /pt не відповів за {PRINT_SUBPROCESS_TIMEOUT_SEC} с")
-            raise RuntimeError(
-                f"Помилка друку: mspaint не відповів за {int(PRINT_SUBPROCESS_TIMEOUT_SEC)} секунд.\n"
-                f"Можливо, принтер '{printer_name}' завис — перевірте чергу друку."
-            )
-        if result.returncode == 0:
-            logger.info("Друк через mspaint /pt успішний")
-            return
-        stderr = result.stderr.strip() if result.stderr else ""
-        logger.error(f"mspaint /pt повернув код {result.returncode}, принтер: {printer_name}")
-        msg = (
-            f"Помилка друку: принтер '{printer_name}' недоступний або не знайдений.\n"
-            f"Перевірте назву принтера в Налаштуваннях.\n"
-            f"Технічна інформація: mspaint /pt повернув код {result.returncode}."
-        )
-        if stderr:
-            msg += f"\n{stderr}"
-        raise RuntimeError(msg)
-
-    # 3. ShellExecute 'print' — Windows сам обирає програму
-    ret = ctypes.windll.shell32.ShellExecuteW(None, "print", path, None, None, 1)
-    if ret <= SHELLEXECUTE_SUCCESS_MIN:
-        logger.error(f"ShellExecute 'print' повернув код {ret}")
-        raise RuntimeError(f"ShellExecute 'print' повернув код {ret}")
-    logger.info("Друк через ShellExecute успішний")
+        logger.error(f"win32print не вдалося: {e}", exc_info=True)
+        raise RuntimeError(f"Помилка друку: {e}") from e
 
 
 def _print_unix(path: str, printer_name: str) -> None:

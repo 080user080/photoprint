@@ -1,5 +1,6 @@
 """
-Unit-тести для core/printer.py: _print_windows fallback ланцюжок (TODO 4.7).
+Unit-тести для core/printer.py: основний шлях друку win32print і чіткі
+помилки (mspaint-фолбек прибраний — сучасний Paint ігнорує /pt і не друкує).
 """
 
 import os
@@ -66,72 +67,80 @@ class TestPrintWindowsWin32:
 
 
 # ============================================================
-# Тест 3: _print_windows — fallback ланцюжок
+# Тест 3: _print_windows — win32print як основний шлях, зрозумілі помилки
 # ============================================================
 
-class TestPrintWindowsFallback:
-    """Перевірка ланцюжка fallback у _print_windows."""
+class TestPrintWindows:
+    """Перевірка _print_windows: mspaint-фолбек прибраний (ламає друк),
+    замість нього — чіткі помилки зі списком доступних принтерів."""
+
+    def _printers(self, *names):
+        """Мок EnumPrinters (рівень 1: елемент [2] — ім'я принтера)."""
+        return [(0, f"{n},", n, "") for n in names]
 
     def test_win32print_success(self):
-        """Якщо win32print доступний — використовується він."""
-        with patch("core.printer._print_windows_win32") as mock_win32:
+        """Якщо принтер існує — друк іде через win32print."""
+        with patch("core.printer._print_windows_win32") as mock_win32, \
+                patch("win32print.EnumPrinters", return_value=self._printers("Printer")):
             _print_windows("test.jpg", "Printer")
             mock_win32.assert_called_once_with("test.jpg", "Printer")
 
-    def test_import_error_falls_back_to_mspaint(self):
-        """Якщо pywin32 не встановлено — fallback на mspaint /pt."""
-        with patch("core.printer._print_windows_win32", side_effect=ImportError("no pywin32")):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=0, stderr="")
+    def test_missing_pywin32_raises_clear_error(self):
+        """Нема pywin32 — зрозуміла помилка, а не тихий фолбек на Paint."""
+        with patch.dict("sys.modules", {"win32print": None}):
+            with pytest.raises(RuntimeError) as exc_info:
                 _print_windows("test.jpg", "Printer")
-                mock_run.assert_called_once()
-                args = mock_run.call_args[0][0]
-                assert args[0] == "mspaint"
-                assert args[1] == "/pt"
-                assert args[2] == "test.jpg"
-                assert args[3] == "Printer"
+            assert "pywin32" in str(exc_info.value)
 
-    def test_win32print_error_falls_back_to_mspaint(self):
-        """Якщо win32print кидає помилку — fallback на mspaint /pt."""
-        with patch("core.printer._print_windows_win32", side_effect=RuntimeError("printer error")):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=0, stderr="")
+    def test_win32print_error_raises_without_fallback(self):
+        """win32print впав — помилка назовні, нічого додаткового не запускається."""
+        with patch("core.printer._print_windows_win32", side_effect=RuntimeError("driver died")), \
+                patch("win32print.EnumPrinters", return_value=self._printers("Printer")), \
+                patch("subprocess.run") as mock_run:
+            with pytest.raises(RuntimeError) as exc_info:
                 _print_windows("test.jpg", "Printer")
-                mock_run.assert_called_once()
+            assert "driver died" in str(exc_info.value)
+            mock_run.assert_not_called()
 
-    def test_mspaint_failure_raises_runtime_error(self):
-        """Якщо mspaint /pt повертає ненульовий код — RuntimeError."""
-        with patch("core.printer._print_windows_win32", side_effect=ImportError("no pywin32")):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=1, stderr="printer not found")
-                with pytest.raises(RuntimeError) as exc_info:
-                    _print_windows("test.jpg", "Printer")
-                assert "printer not found" in str(exc_info.value)
+    def test_missing_printer_raises_with_available_list(self):
+        """Принтера немає в системі — помилка зі списком доступних."""
+        with patch("win32print.EnumPrinters",
+                   return_value=self._printers("Microsoft Print to PDF", "HP LaserJet")):
+            with pytest.raises(RuntimeError) as exc_info:
+                _print_windows("test.jpg", "priPrinter")
+            msg = str(exc_info.value)
+            assert "priPrinter" in msg
+            assert "Microsoft Print to PDF" in msg
+            assert "HP LaserJet" in msg
+
+    def test_printer_name_case_insensitive(self):
+        """Порівняння імені принтера без урахування регістру."""
+        with patch("core.printer._print_windows_win32") as mock_win32, \
+                patch("win32print.EnumPrinters", return_value=self._printers("PRIprinter")):
+            _print_windows("test.jpg", "priPrinter")
+            mock_win32.assert_called_once()
 
     def test_no_printer_name_uses_shellexecute(self):
-        """Якщо printer_name не задано і win32print недоступний — ShellExecute."""
-        with patch("core.printer._print_windows_win32", side_effect=ImportError("no pywin32")):
-            with patch("ctypes.windll.shell32.ShellExecuteW") as mock_shell:
-                mock_shell.return_value = 42  # > 32 — успіх
-                _print_windows("test.jpg", "")
-                mock_shell.assert_called_once()
+        """Якщо принтер не заданий — ShellExecute 'print'."""
+        with patch("ctypes.windll.shell32.ShellExecuteW") as mock_shell:
+            mock_shell.return_value = 42  # > 32 — успіх
+            _print_windows("test.jpg", "")
+            mock_shell.assert_called_once()
 
     def test_shellexecute_failure_raises(self):
         """Якщо ShellExecute повертає <= 32 — RuntimeError."""
-        with patch("core.printer._print_windows_win32", side_effect=ImportError("no pywin32")):
-            with patch("ctypes.windll.shell32.ShellExecuteW") as mock_shell:
-                mock_shell.return_value = 0
-                with pytest.raises(RuntimeError):
-                    _print_windows("test.jpg", "")
+        with patch("ctypes.windll.shell32.ShellExecuteW") as mock_shell:
+            mock_shell.return_value = 0
+            with pytest.raises(RuntimeError):
+                _print_windows("test.jpg", "")
 
-    def test_mspaint_success_no_shellexecute(self):
-        """Якщо mspaint /pt успішний — ShellExecute не викликається."""
-        with patch("core.printer._print_windows_win32", side_effect=ImportError("no pywin32")):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=0, stderr="")
-                with patch("ctypes.windll.shell32.ShellExecuteW") as mock_shell:
-                    _print_windows("test.jpg", "Printer")
-                    mock_shell.assert_not_called()
+    def test_printer_name_set_no_shellexecute(self):
+        """Якщо принтер заданий — ShellExecute не викликається."""
+        with patch("core.printer._print_windows_win32"), \
+                patch("win32print.EnumPrinters", return_value=self._printers("Printer")), \
+                patch("ctypes.windll.shell32.ShellExecuteW") as mock_shell:
+            _print_windows("test.jpg", "Printer")
+            mock_shell.assert_not_called()
 
 
 # ============================================================

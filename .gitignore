@@ -16,3 +16,5 @@ Thumbs.db
 Desktop.ini
 dist/
 main.spec
+# файли логів додатку (створюються під час роботи)
+logs/
