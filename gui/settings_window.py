@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
+from gui.settings_classify_page import build_classify_page
 from gui.settings_tests_page import build_tests_page
 
 from gui.settings_constants import (
@@ -28,10 +29,7 @@ from gui.settings_constants import (
     SHADOW_DETECT_THRESHOLD_MIN, SHADOW_DETECT_THRESHOLD_MAX, SHADOW_DETECT_THRESHOLD_STEP,
     SHADOW_DETECT_RATIO_MIN, SHADOW_DETECT_RATIO_MAX, SHADOW_DETECT_RATIO_STEP,
     SHADOW_DETECT_RATIO_DECIMALS, SHADOW_COARSE_BLEND_MIN, SHADOW_COARSE_BLEND_MAX,
-    SHADOW_COARSE_BLEND_STEP, SHADOW_COARSE_BLEND_DECIMALS, BW_STD_MIN,
-    BW_STD_MAX, BW_STD_STEP, BW_STD_DECIMALS,
-    EDGE_RATIO_MIN, EDGE_RATIO_MAX, EDGE_RATIO_STEP,
-    EDGE_RATIO_DECIMALS, LINE_COUNT_MIN, LINE_COUNT_MAX,
+    SHADOW_COARSE_BLEND_STEP, SHADOW_COARSE_BLEND_DECIMALS,
     AUTOSHARP_THRESH_MIN, AUTOSHARP_THRESH_MAX, AUTOSHARP_THRESH_STEP,
     AUTOSHARP_THRESH_DECIMALS, AUTOSHARP_MAX_MIN, AUTOSHARP_MAX_MAX,
     AUTOSHARP_MAX_STEP, AUTOSHARP_MAX_DECIMALS, PCT_LOW_MIN,
@@ -429,30 +427,8 @@ class SettingsWindow(QWidget):
 
     def _page_classify(self) -> QWidget:
         """Сторінка класифікації документів."""
-        box = QGroupBox("Класифікація документів")
-        box.setStyleSheet(GROUPBOX_STYLE)
-        form = QFormLayout(box)
-
-        self._spin_bw_std = QDoubleSpinBox()
-        self._spin_bw_std.setRange(BW_STD_MIN, BW_STD_MAX)
-        self._spin_bw_std.setSingleStep(BW_STD_STEP)
-        self._spin_bw_std.setDecimals(BW_STD_DECIMALS)
-        _set_spinbox_minw(self._spin_bw_std)
-
-        self._spin_edge_ratio = QDoubleSpinBox()
-        self._spin_edge_ratio.setRange(EDGE_RATIO_MIN, EDGE_RATIO_MAX)
-        self._spin_edge_ratio.setSingleStep(EDGE_RATIO_STEP)
-        self._spin_edge_ratio.setDecimals(EDGE_RATIO_DECIMALS)
-        _set_spinbox_minw(self._spin_edge_ratio)
-
-        self._spin_line_count = QSpinBox()
-        self._spin_line_count.setRange(LINE_COUNT_MIN, LINE_COUNT_MAX)
-        _set_spinbox_minw(self._spin_line_count)
-
-        form.addRow("Поріг std(a,b) для ЧБ:",    self._spin_bw_std)
-        form.addRow("Мін. частка країв (0–1):",   self._spin_edge_ratio)
-        form.addRow("Мін. кількість ліній:",      self._spin_line_count)
-
+        (box, self._spin_bw_std, self._spin_edge_ratio,
+         self._spin_line_count) = build_classify_page(GROUPBOX_STYLE, SPINBOX_MIN_WIDTH)
         return box
 
     def _page_autosharp(self) -> QWidget:
