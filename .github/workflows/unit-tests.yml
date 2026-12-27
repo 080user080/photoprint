@@ -2,7 +2,16 @@ name: Unit tests
 
 on:
   push:
+    # документація/архів не впливають на тести — не гоняємо CI на кожен такий пуш
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'old/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'old/**'
 
 jobs:
   test:
