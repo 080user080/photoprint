@@ -8,7 +8,7 @@
 #   (список може тільки скорочуватися).
 #
 # Стан на 28.12.2026:
-gui/main_window.py:2053
+gui/main_window.py:1833
 gui/preview.py:942
 gui/settings_window.py:949
 processing/diagnostics.py:437

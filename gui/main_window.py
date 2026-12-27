@@ -37,7 +37,7 @@ from gui.preview         import PreviewPanel
 from gui.edit_state      import EditMode, EditSession
 from gui.queue_view      import QueueView
 from gui.controls        import ControlsPanel
-from gui                 import file_activation, main_layout, preview_points, perspective_session
+from gui                 import crop_session, file_activation, main_layout, preview_points, perspective_session
 from gui.main_layout import (
     DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
     DROP_SETUP_DELAY_MS, LAYOUT_MARGIN, LAYOUT_SPACING,
@@ -291,7 +291,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_single_thread') and self._single_thread is not None and self._single_thread.isRunning():
             self._cleanup_single_thread()
         if hasattr(self, '_crop_detect_thread') and self._crop_detect_thread is not None:
-            self._cleanup_crop_detect_thread()
+            crop_session.cleanup_detect_thread(self)
         
         QApplication.quit()
 
@@ -1447,234 +1447,14 @@ class MainWindow(QMainWindow):
         self._crop_default_corners_full = None
         self._crop_default_corners_base_id = None
 
-    def _active_crop_source(self) -> Optional[np.ndarray]:
-        """Повертає стабільне джерело координат поточної crop-сесії."""
-        try:
-            source = getattr(self, "_crop_source", None)
-        except RuntimeError:
-            source = None
-        return source if source is not None else self._base
-
-    def _ensure_crop_source(self) -> Optional[np.ndarray]:
-        """Створює незмінне джерело при першому вході в crop-сесію.
-
-        Панель «До» показує оригінал, тому crop-сесія також працює від
-        оригіналу, а повний Auto Fix після commit запускається вже на
-        вибраному фрагменті. Це не змішує координати «До» з `_base`.
-        """
-        source = self._active_crop_source()
-        if source is None:
-            return None
-        if source is self._base:
-            try:
-                original = getattr(self, "_orig", None)
-            except RuntimeError:
-                original = None
-            source = original.copy() if original is not None else source.copy()
-            self._crop_source = source
-        return source
-
-    def _cleanup_crop_detect_thread(self) -> None:
-        """TODO2 крок 3.2: безпечно завершує crop-detect потік та звільняє ресурси."""
-        if self._crop_detect_thread is not None:
-            if self._crop_detect_thread.isRunning():
-                self._crop_detect_thread.quit()
-                if not self._crop_detect_thread.wait(3000):
-                    self._logger.warning("CropDetectWorker thread did not finish within 3s timeout")
-            self._crop_detect_thread.deleteLater()
-            self._crop_detect_thread = None
-        if self._crop_detect_worker is not None:
-            self._crop_detect_worker.deleteLater()
-            self._crop_detect_worker = None
-        self._crop_detection_base_reference = None
-        self._crop_detection_base_id = None
-        self._crop_detection_started = 0.0
-
     def _on_crop_session_requested(self) -> None:
-        """Показує безпечну стартову рамку по межах поточного зображення.
-
-        Кадрування не залежить від фонової авто-детекції: користувач
-        синхронно отримує активну рамку точно по межах зображення.
-        """
-        if self._base is None:
-            return
-        self._set_edit_mode(EditMode.CROP)
-        source = self._ensure_crop_source()
-        if source is None:
-            return
-        base_id = id(source)
-        if (self._crop_default_corners_full is not None
-                and self._crop_default_corners_base_id == base_id):
-            self._preview._before.set_crop_rect(
-                preview_points.corners_to_preview_pts(self._crop_default_corners_full, source)
-            )
-            self._preview._before.set_crop_ready(True)
-            return
-
-        # TODO: авто-детекція контуру документа тимчасово вимкнена — рамка
-        # стартує на весь кадр (рішення Блоку 3, 2026-08).
-        corners_full = preview_points.full_frame_crop_corners(source)
-        self._crop_default_corners_full = corners_full.copy()
-        self._crop_default_corners_base_id = base_id
-        self._preview._before.set_crop_rect(
-            preview_points.corners_to_preview_pts(corners_full, source)
-        )
-        self._preview._before.set_crop_ready(True)
-
-    def _on_crop_detection_finished(self, corners_full) -> None:
-        base_reference = self._crop_detection_base_reference
-        base_id = self._crop_detection_base_id
-        started = self._crop_detection_started
-        if base_reference is None or base_id is None:
-            self._crop_detection_in_progress = False
-            return
-        self._logger.debug("crop detection: %.2f ms, input=%s", (time.perf_counter() - started) * 1000, base_reference.shape)
-        if self._base is not base_reference or id(self._base) != base_id:
-            self._crop_detection_in_progress = False
-            return
-        if corners_full is None:
-            corners_full = preview_points.full_frame_crop_corners(base_reference)
-        self._crop_default_corners_full = np.asarray(corners_full, dtype=np.float32).copy()
-        self._crop_default_corners_base_id = base_id
-        self._preview._before.set_crop_rect(
-            preview_points.corners_to_preview_pts(self._crop_default_corners_full, base_reference)
-        )
-        self._crop_detection_in_progress = False
-
-    def _on_crop_detection_error(self, message) -> None:
-        base_reference = self._crop_detection_base_reference
-        base_id = self._crop_detection_base_id
-        self._logger.warning("crop detection failed: %s", message)
-        if base_reference is not None and self._base is base_reference and id(self._base) == base_id:
-            self._crop_default_corners_full = preview_points.full_frame_crop_corners(base_reference)
-            self._crop_default_corners_base_id = base_id
-            self._preview._before.set_crop_rect(
-                preview_points.corners_to_preview_pts(self._crop_default_corners_full, base_reference)
-            )
-        self._crop_detection_in_progress = False
+        crop_session.on_session_requested(self)
 
     def _on_crop_preview_changed(self, _points: list) -> None:
-        """Оновлює AFTER під час hover-редагування, не змінюючи `_base`.
-
-        Це дає користувачу негайне візуальне підтвердження crop/перспективи,
-        тоді як остаточний коміт відбувається лише після виходу з hover-сесії.
-        """
-        source = self._active_crop_source()
-        if source is None:
-            return
-        crop_pts_preview, persp_pts_preview, persp_detached = self._preview.get_crop_state()
-        if len(crop_pts_preview) != 4 or len(persp_pts_preview) != 4:
-            return
-        try:
-            crop_corners_full = preview_points.preview_pts_to_corners(crop_pts_preview, source)
-            cropped = pipeline.run_crop_rect(source, crop_corners_full)
-            if all(not detached for detached in persp_detached):
-                result = cropped
-            else:
-                persp_corners_full = preview_points.preview_pts_to_corners(
-                    persp_pts_preview, source
-                )
-                x_min = float(crop_corners_full[:, 0].min())
-                y_min = float(crop_corners_full[:, 1].min())
-                persp_corners_full[:, 0] -= x_min
-                persp_corners_full[:, 1] -= y_min
-                result = pipeline.run_crop_pin_perspective(cropped, persp_corners_full)
-            self._processed = result.copy()
-            self._preview.set_after(image_utils.make_preview(result))
-        except Exception as exc:
-            self._logger.error("Помилка live-прев’ю кадрування: %s", exc, exc_info=True)
+        crop_session.on_preview_changed(self, _points)
 
     def _on_crop_session_committed(self) -> None:
-        """Комітить crop, перспективу і, за потреби, Auto Fix одним Undo."""
-        source = self._active_crop_source()
-        if self._base is None or source is None:
-            return
-        self._set_edit_mode(EditMode.CROP)
-
-        path_snapshot = self._current_path
-        base_reference = self._base
-        source_snapshot = source.copy()
-        crop_pts_preview, persp_pts_preview, persp_detached = self._preview.get_crop_state()
-        if len(crop_pts_preview) != 4 or len(persp_pts_preview) != 4:
-            return
-
-        try:
-            crop_corners_full = preview_points.preview_pts_to_corners(crop_pts_preview, source_snapshot)
-            cropped = pipeline.run_crop_rect(source_snapshot, crop_corners_full)
-            if all(not detached for detached in persp_detached):
-                final = cropped
-            else:
-                persp_corners_full = preview_points.preview_pts_to_corners(
-                    persp_pts_preview, source_snapshot
-                )
-                x_min = float(crop_corners_full[:, 0].min())
-                y_min = float(crop_corners_full[:, 1].min())
-                persp_corners_cropped = persp_corners_full.copy()
-                persp_corners_cropped[:, 0] -= x_min
-                persp_corners_cropped[:, 1] -= y_min
-                final = pipeline.run_crop_pin_perspective(
-                    cropped, persp_corners_cropped
-                )
-        except Exception as exc:
-            self._logger.error("Помилка коміту кадрування: %s", exc, exc_info=True)
-            self._set_status(f"Помилка кадрування: {exc}")
-            return
-
-        if self._current_path != path_snapshot or self._base is not base_reference:
-            self._logger.warning("Застарілий коміт кадрування відкинуто")
-            return
-
-        def _commit_result(result: np.ndarray, status_msg: str, autofix_applied: str | None = None):
-            if self._current_path != path_snapshot or self._base is not base_reference:
-                self._logger.warning("Застарілий коміт кадрування відкинуто")
-                return
-            self._commit_base_result(
-                result,
-                status_msg,
-                autofix_applied,
-                update_before=False,
-                update_autofix=True,
-            )
-            self._base_for_perspective = None
-            self._perspective_corners = None
-            self._perspective_cached_result = None
-            # «До» та crop-рамка лишаються у координатах crop_source.
-            # Це дозволяє повторно змінювати вже вибрану область без
-            # підміни зображення у панелі «До».
-            self._clear_edit_mode()
-
-        after_crop_action = self._settings.get("after_crop_action")
-        if after_crop_action is None:
-            after_crop_action = (
-                "autofix" if self._settings.get("auto_apply_autofix", True)
-                else "cropped_only"
-            )
-        if after_crop_action != "autofix":
-            _commit_result(final, "Кадрування застосовано")
-            return
-
-        vals = self._controls.values()
-
-        def _work():
-            return self._compute_full_autofix(final.copy(), vals)
-
-        def _on_done(payload):
-            result, status_msg, log_entries = payload
-            if self._current_path != path_snapshot or self._base is not base_reference:
-                self._logger.debug("Кадрування: файл змінився, ігноруємо застарілий результат")
-                return
-            if log_entries:
-                applied = [entry for entry in log_entries if entry.get("applied")]
-                type_parts = [entry["detail"] for entry in applied
-                              if entry["step"] in ("doc_type", "color_mode")]
-                other_parts = [entry["detail"] for entry in applied
-                               if entry["step"] not in ("doc_type", "color_mode")]
-                detailed_status = "Auto Fix: " + " | ".join(type_parts + other_parts)
-            else:
-                detailed_status = status_msg
-            _commit_result(result, detailed_status, "auto_fix")
-
-        self._run_in_background(_work, _on_done, button_to_lock=self._btn_autofix)
+        crop_session.on_session_committed(self)
 
 # ------------------------------------------------------------------
 # Друк та збереження

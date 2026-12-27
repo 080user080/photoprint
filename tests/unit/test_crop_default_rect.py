@@ -24,7 +24,7 @@ from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QCursor
 
 from gui.preview import ImageLabel, PreviewPanel
-from gui import preview_points
+from gui import crop_session, preview_points
 
 
 @pytest.fixture(scope="session")
@@ -187,7 +187,7 @@ class TestCropSource:
         w._base = np.zeros((20, 15, 3), dtype=np.uint8)
         w._crop_source = None
 
-        source = w._ensure_crop_source()
+        source = crop_session.ensure_source(w)
 
         assert source.shape == w._orig.shape
         assert source is not w._orig
