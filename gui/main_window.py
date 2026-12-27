@@ -39,9 +39,9 @@ from gui.queue_view      import QueueView
 from gui.controls        import ControlsPanel
 from gui                 import file_activation, main_layout, preview_points, perspective_session
 from gui.main_layout import (
-    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, DEFAULT_QUEUE_WIDTH,
+    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
     DROP_SETUP_DELAY_MS, LAYOUT_MARGIN, LAYOUT_SPACING,
-    MODE_AUTO_ID, MODE_MANUAL_ID, _STATUS_BAR_STYLE,
+    MODE_AUTO_ID, _STATUS_BAR_STYLE,
     _STATUS_BAR_STYLE_ERROR, _STATUS_BAR_STYLE_SUCCESS,
 )
 from gui.settings_window import SettingsWindow
