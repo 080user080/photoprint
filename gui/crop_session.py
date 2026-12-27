@@ -30,21 +30,17 @@ def active_source(window) -> Optional[np.ndarray]:
 def ensure_source(window) -> Optional[np.ndarray]:
     """Створює незмінне джерело при першому вході в crop-сесію.
 
-    Панель «До» показує оригінал, тому crop-сесія також працює від
-    оригіналу, а повний Auto Fix після commit запускається вже на
-    вибраному фрагменті. Це не змішує координати «До» з `_base`.
+    Джерело — поточний `_base` (усі зроблені корекції: перспективу,
+    autofix тощо), а не оригінал файлу: інакше кадрування мовчки
+    скидало б накопичені корекції, і «Після» поверталось до оригіналу.
+    Протягом одного файлу джерело стабільне: створюється один раз,
+    скидається при перемиканні файлу.
     """
-    source = active_source(window)
-    if source is None:
-        return None
-    if source is window._base:
-        try:
-            original = getattr(window, "_orig", None)
-        except RuntimeError:
-            original = None
-        source = original.copy() if original is not None else source.copy()
-        window._crop_source = source
-    return source
+    if window._crop_source is None:
+        if window._base is None:
+            return None
+        window._crop_source = window._base.copy()
+    return window._crop_source
 
 
 def cleanup_detect_thread(window) -> None:
@@ -76,6 +72,10 @@ def on_session_requested(window) -> None:
     source = ensure_source(window)
     if source is None:
         return
+    # «До» показує джерело кадрування: коли корекції вже в `_base`
+    # (база ≠ оригіналу), координати рамки мають збігатися з тим
+    # зображенням, яке бачить користувач.
+    window._preview.set_before(image_utils.make_preview(source))
     base_id = id(source)
     if (window._crop_default_corners_full is not None
             and window._crop_default_corners_base_id == base_id):
