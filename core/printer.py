@@ -91,6 +91,7 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
     Кидає ImportError якщо pywin32 не встановлено.
     Кидає RuntimeError якщо друк не вдався.
     """
+    import win32con
     import win32print
     import win32ui
     from typing import Any
@@ -102,8 +103,6 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
 
     hprinter = win32print.OpenPrinter(printer_name)
     hdc: Any = None
-    mem_dc: Any = None
-    bmp: Any = None
     img = None
     try:
         # win32ui.CreateDC() не має типових стабів у Pylance (повертає None),
@@ -114,38 +113,27 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
         hdc.StartPage()
 
         img = Image.open(path)
-        dib = ImageWin.Dib(img)
 
-        # Отримуємо розміри друкованої області (HORZRES=110, VERTRES=111)
-        printable_w = hdc.GetDeviceCaps(110)
-        printable_h = hdc.GetDeviceCaps(111)
+        # Друкована область принтера без полів (HORZRES/VERTRES; 110/111 —
+        # це PHYSICALWIDTH/HEIGHT, тобто вся фізична сторінка з полями)
+        printable_w = hdc.GetDeviceCaps(win32con.HORZRES)
+        printable_h = hdc.GetDeviceCaps(win32con.VERTRES)
 
-        # Масштабуємо зображення до розміру друкованої області
+        # Масштабуємо зображення, зберігаючи пропорції, до друкованої області
         scale = min(printable_w / img.width, printable_h / img.height)
         draw_w = int(img.width * scale)
         draw_h = int(img.height * scale)
 
-        # Малюємо зображення в пам'яті
-        mem_dc = hdc.CreateCompatibleDC()
-        bmp = win32ui.CreateBitmap()
-        bmp.CreateCompatibleBitmap(hdc, img.width, img.height)
-        mem_dc.SelectObject(bmp)
-        dib.draw(mem_dc.GetHandleOutput(), (0, 0, img.width, img.height))
-
-        # Копіюємо на принтер з масштабуванням (SRCCOPY = 0x00CC0020)
-        hdc.StretchBlt((0, 0, draw_w, draw_h), mem_dc, (0, 0, img.width, img.height), 0x00CC0020)
+        # Малюємо прямо на принтер-DC: Dib.draw сам змінює розмір зображення
+        # до цільового прямокутника (пропорції тримають draw_w/draw_h).
+        dib = ImageWin.Dib(img)
+        dib.draw(hdc.GetHandleOutput(), (0, 0, draw_w, draw_h))
 
         hdc.EndPage()
         hdc.EndDoc()
     finally:
-        # Звільняємо всі GDI-ресурси — інакше після кожного друку DC/HBITMAP
-        # накопичуються, і програма з часом вичерпує ліміт GDI-об'єктів процесу.
-        # Порядок важливий: спочатку DC (він тримає вибраним bmp), потім bmp —
-        # інакше DeleteObject для bmp поверне помилку "об'єкт вибрано в DC"
-        if mem_dc is not None:
-            mem_dc.DeleteDC()
-        if bmp is not None:
-            bmp.DeleteDC()
+        # Звільняємо GDI-ресурси — інакше після кожного друку DC накопичується,
+        # і програма з часом вичерпує ліміт GDI-об'єктів процесу.
         if img is not None:
             img.close()
         if hdc is not None:

@@ -4,6 +4,7 @@ Unit-тести для core/printer.py: основний шлях друку win
 """
 
 import os
+import types
 import cv2
 import numpy as np
 import pytest
@@ -64,6 +65,165 @@ class TestPrintWindowsWin32:
         with patch.dict("sys.modules", {"win32print": None, "win32ui": None}):
             with pytest.raises(ImportError):
                 _print_windows_win32("test.jpg", "Printer")
+
+
+# ============================================================
+# Тест 2b: _print_windows_win32 — GDI-потік з фейковими win32-модулями
+#
+# Регресія: StretchBlt через win32ui.CDC (хибний сигнал — "function takes
+# exactly 6 arguments (4 given)") та bmp.DeleteDC() (у bitmap немає такого
+# методу) — друк завжди падав в виключення. Тепер зображення малюється
+# прямо на принтер-DC через PIL. Фейк свідомо НЕ має StretchBlt/
+# CreateCompatibleDC — старий код повернеться, і тест впаде з AttributeError.
+# ============================================================
+
+def _fake_gdi_env(img_wh=(100, 50), printable=(800, 600), fail_on=None):
+    """Фейкові модулі win32print/win32ui/win32con/PIL + запис викликів.
+
+    img_wh — (ширина, висота) "відкритого" зображення; printable — (w, h)
+    друкованої області, яку повертає GetDeviceCaps; fail_on — ім'я методу
+    DC, що кидає виключення (перевірка cleanup у finally).
+    """
+    rec = {
+        "dc_calls": [],
+        "caps_asked": [],
+        "print_opened": [],
+        "print_closed": [],
+        "img_closed": False,
+        "dib_draw": None,
+    }
+
+    class FakeCdc:
+        def _call(self, name):
+            rec["dc_calls"].append(name)
+            if fail_on == name:
+                raise RuntimeError(f"fake: {name} failed")
+
+        def CreatePrinterDC(self, name):
+            self._call("CreatePrinterDC")
+
+        def StartDoc(self, doc):
+            self._call("StartDoc")
+
+        def StartPage(self):
+            self._call("StartPage")
+
+        def GetDeviceCaps(self, cap):
+            rec["dc_calls"].append("GetDeviceCaps")
+            rec["caps_asked"].append(cap)
+            if fail_on == "GetDeviceCaps":
+                raise RuntimeError("fake: GetDeviceCaps failed")
+            w, h = printable
+            return w if cap == 8 else h   # HORZRES=8, VERTRES=10
+
+        def GetHandleOutput(self):
+            rec["dc_calls"].append("GetHandleOutput")
+            return 0xABCDEF
+
+        def EndPage(self):
+            self._call("EndPage")
+
+        def EndDoc(self):
+            self._call("EndDoc")
+
+        def DeleteDC(self):
+            rec["dc_calls"].append("DeleteDC")
+
+    class FakeImage:
+        width, height = img_wh
+
+        def close(self):
+            rec["img_closed"] = True
+
+    class FakeDib:
+        def __init__(self, img):
+            pass
+
+        def draw(self, handle, rect):
+            rec["dib_draw"] = (handle, rect)
+
+    fake_pil = types.ModuleType("PIL")
+    fake_pil.Image = types.ModuleType("PIL.Image")
+    fake_pil.Image.open = lambda path: FakeImage()
+    fake_pil.ImageWin = types.ModuleType("PIL.ImageWin")
+    fake_pil.ImageWin.Dib = FakeDib
+
+    fake_win32ui = types.ModuleType("win32ui")
+    fake_win32ui.CreateDC = lambda: FakeCdc()
+
+    fake_win32con = types.ModuleType("win32con")
+    fake_win32con.HORZRES = 8    # сталі Win32 (перевірено: win32con.HORZRES == 8)
+    fake_win32con.VERTRES = 10
+
+    def _open_printer(name):
+        rec["print_opened"].append(name)
+        return "HANDLE"
+
+    fake_win32print = types.ModuleType("win32print")
+    fake_win32print.GetDefaultPrinter = lambda: "DefaultPrinter"
+    fake_win32print.OpenPrinter = _open_printer
+    fake_win32print.ClosePrinter = lambda h: rec["print_closed"].append(h)
+
+    modules = {
+        "win32print": fake_win32print,
+        "win32ui": fake_win32ui,
+        "win32con": fake_win32con,
+        "PIL": fake_pil,
+        "PIL.Image": fake_pil.Image,
+        "PIL.ImageWin": fake_pil.ImageWin,
+    }
+    return modules, rec
+
+
+class TestPrintWindowsWin32GdiFlow:
+    """Шлях успіху з фейковими модулями: послідовність викликів GDI,
+    масштабування із збереженням пропорцій, звільнення ресурсів."""
+
+    def test_success_flow_and_scaling(self):
+        modules, rec = _fake_gdi_env(img_wh=(100, 50), printable=(800, 600))
+        with patch.dict("sys.modules", modules):
+            _print_windows_win32("test.jpg", "Printer")
+
+        # Точна послідовність: нічого зайвого (ані mem-DC, ані bitmap, ані StretchBlt)
+        assert rec["dc_calls"] == [
+            "CreatePrinterDC", "StartDoc", "StartPage",
+            "GetDeviceCaps", "GetDeviceCaps", "GetHandleOutput",
+            "EndPage", "EndDoc", "DeleteDC",
+        ]
+        # Друкована область — HORZRES(8)/VERTRES(10), не фізична сторінка (110/111)
+        assert rec["caps_asked"] == [8, 10]
+        # 100x50 на 800x600: scale=8, пропорції збережено -> 800x400
+        handle, rect = rec["dib_draw"]
+        assert handle == 0xABCDEF
+        assert rect == (0, 0, 800, 400)
+        #_handle принтера відкрито й закрито, зображення закрито
+        assert rec["print_opened"] == ["Printer"]
+        assert rec["print_closed"] == ["HANDLE"]
+        assert rec["img_closed"] is True
+
+    def test_portrait_image_fits_height(self):
+        modules, rec = _fake_gdi_env(img_wh=(50, 100), printable=(800, 600))
+        with patch.dict("sys.modules", modules):
+            _print_windows_win32("test.jpg", "Printer")
+        _handle, rect = rec["dib_draw"]
+        # scale = min(800/50, 600/100) = 6 -> 300x600 (вписується по висоті)
+        assert rect == (0, 0, 300, 600)
+
+    def test_empty_printer_name_uses_default(self):
+        modules, rec = _fake_gdi_env()
+        with patch.dict("sys.modules", modules):
+            _print_windows_win32("test.jpg", "")
+        assert rec["print_opened"] == ["DefaultPrinter"]
+
+    def test_error_still_cleans_up(self):
+        modules, rec = _fake_gdi_env(fail_on="EndDoc")
+        with patch.dict("sys.modules", modules):
+            with pytest.raises(RuntimeError):
+                _print_windows_win32("test.jpg", "Printer")
+        # finally: зображення, DC і handle принтера звільнені попри помилку
+        assert rec["img_closed"] is True
+        assert rec["dc_calls"][-1] == "DeleteDC"
+        assert rec["print_closed"] == ["HANDLE"]
 
 
 # ============================================================
