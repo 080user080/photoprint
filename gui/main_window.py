@@ -37,7 +37,7 @@ from gui.preview         import PreviewPanel
 from gui.edit_state      import EditMode, EditSession
 from gui.queue_view      import QueueView
 from gui.controls        import ControlsPanel
-from gui                 import preview_points, perspective_session
+from gui                 import file_activation, preview_points, perspective_session
 from gui.settings_window import SettingsWindow
 from batch.batch_processor import BatchProcessor
 from processing import pipeline
@@ -1100,73 +1100,11 @@ class MainWindow(QMainWindow):
         perspective_session.commit_pending_perspective(self, commit)
 
     def _activate_file(self, path: str, img: np.ndarray, *, run_autofix_on_first: bool):
-        """Робить файл поточним: оригінал — у «ДО», стан файлу — у «ПІСЛЯ».
-
-        Раніше збережений у сеансі стан файлу відновлюється як є. Для
-        нового файлу «ПІСЛЯ» одразу стає його оригіналом (або результатом
-        уже збережених слайдерів), а не картинкою попереднього файлу."""
-        self._orig = img
-        self._crop_source = None
-        self._invalidate_crop_default_cache()
-        self._base_for_perspective = None
-        self._perspective_corners = None
-        self._perspective_cached_result = None
-        self._persp_drag_applied = False
-        self._pending_deskew_result = None
-        self._slider_drag_snapshot = None
-        try:
-            timer = getattr(self, "_controls_timer", None)
-        except RuntimeError:  # тестова заглушка без __init__
-            timer = None
-        if timer is not None:
-            timer.stop()
-        self._current_path = path
-        had_settings = self._per_file.get(path) is not None
-        self._restore_file_settings(path)
-        self._preview.set_before(image_utils.make_preview(img))
-        saved = (getattr(self, "_per_file_state", {}) or {}).get(path) or {}
-        if saved.get("base") is not None:
-            self._base = saved["base"]
-            processed = saved.get("processed")
-            self._processed = processed if processed is not None else self._base.copy()
-            self._preview.set_after(image_utils.make_preview(self._processed))
-            self._preview.set_autofix_applied(saved.get("autofix_applied"))
-            self._update_buttons()
-            return
-        self._base = img.copy()
-        if had_settings:
-            self._refresh_after_from_current_settings()
-        else:
-            self._processed = self._base.copy()
-            self._preview.set_after(image_utils.make_preview(self._processed))
-        if run_autofix_on_first and self._settings.get("auto_apply_autofix", True):
-            self._do_autofix_classic()
-        else:
-            self._update_buttons()
+        file_activation.activate_file(self, path, img, run_autofix_on_first=run_autofix_on_first)
 
     def _on_queue_selection(self, path: str):
-        """Клік на файл у списку — завантажуємо для перегляду."""
-        try:
-            # Завдання 2.1: зупиняємо попередній фоновий потік, якщо ще виконується
-            if self._single_thread is not None and self._single_thread.isRunning():
-                self._logger.warning("_on_queue_selection: попередній потік ще виконується — очищуємо")
-                self._cleanup_single_thread()
-            # Завдання 2.2: очищуємо кеш прев'ю перед завантаженням нового файлу
-            self._show_deskew_buttons(False)
-            image_utils.preview_cache_clear()
-            # Скидаємо режим редагування перспективи для попереднього зображення
-            self._preview.disable_perspective_edit()
-            self._store_current_settings()
-            self._store_current_base()
-            from core import loader
-            img = loader.load(path)
-            self._activate_file(path, img, run_autofix_on_first=True)
-        except Exception as e:
-            self._logger.error(f"Помилка завантаження файлу {path}: {e}", exc_info=True)
-            self._set_status(f"Помилка завантаження: {e}")
+        file_activation.on_queue_selection(self, path)
 
-    # ------------------------------------------------------------------
-    # Обробка зображень
     # ------------------------------------------------------------------
 
     def _do_autofix(self):
