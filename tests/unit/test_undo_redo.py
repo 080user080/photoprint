@@ -9,7 +9,6 @@
 """
 
 import numpy as np
-import pytest
 
 from processing.perspective import auto_detect_corners, LOW_SCORE_WARNING_THRESHOLD
 

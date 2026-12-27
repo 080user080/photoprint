@@ -4,7 +4,6 @@ import subprocess
 import time
 import sys
 import os
-import ctypes
 import threading
 from pathlib import Path
 from typing import Optional, Tuple, List, Dict
@@ -172,12 +171,12 @@ class GUITester:
             img2 = cv2.imread(str(expected_path))
 
             if img1 is None or img2 is None:
-                print(f"[ERROR] Не вдалося завантажити зображення")
+                print("[ERROR] Не вдалося завантажити зображення")
                 return False
 
             # Перевіряємо розміри
             if img1.shape != img2.shape:
-                print(f"[ERROR] Розміри зображень не співпадають")
+                print("[ERROR] Розміри зображень не співпадають")
                 return False
 
             # Порівнюємо пікселі з допуском
@@ -322,7 +321,7 @@ class GUITester:
         """Імітує Drag & Drop файлів у вікно додатка через WM_DROPFILES"""
         try:
             import win32gui
-            import win32con
+            import win32con  # noqa: F401 — частина availability-перевірки в try/except
             import win32api
 
             if not self._hwnd:
@@ -507,7 +506,7 @@ class GUITester:
         try:
             import win32gui
             import pyautogui
-            from PIL import Image
+            from PIL import Image  # noqa: F401 — частина availability-перевірки в try/except
 
             if not self._hwnd:
                 print("[ERROR] Вікно не активовано")

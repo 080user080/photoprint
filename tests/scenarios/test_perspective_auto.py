@@ -1,5 +1,4 @@
 """Тест авто-перспективи та скидання"""
-import os
 import sys
 from pathlib import Path
 

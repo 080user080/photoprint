@@ -3,7 +3,6 @@ Unit-тести для core/printer.py: _print_windows fallback ланцюжок
 """
 
 import os
-import sys
 import cv2
 import numpy as np
 import pytest

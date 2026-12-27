@@ -4,9 +4,7 @@
 """
 
 import numpy as np
-import cv2
-import pytest
-from processing.detail_map import detail_mask, local_std_map
+from processing.detail_map import detail_mask
 
 
 class TestDetailMaskNoise:

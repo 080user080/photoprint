@@ -2,7 +2,6 @@
 Тест перемикача Ч/Б: завантаження → ввімкнення Ч/Б → скріншот → вимикання → скріншот.
 Для роботи потрібен реальний desktop з GUI (pytest.mark.gui).
 """
-import os
 import sys
 import pytest
 from pathlib import Path

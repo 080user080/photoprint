@@ -6,12 +6,10 @@ import numpy as np
 import cv2
 import pytest
 from processing.diagnostics import (
-    diagnose, partial_rediagnose, DiagnosticResult, measure_background_metrics,
+    diagnose, partial_rediagnose, measure_background_metrics,
     _resize_for_analysis, _measure_gradient, _measure_contrast,
     _measure_brightness, _measure_blur, _measure_perspective,
-    DIAGNOSTICS_RESIZE_MAX, GRADIENT_L_DIFF_THRESHOLD,
-    CONTRAST_RANGE_THRESHOLD, OVEREXPOSED_L_THRESHOLD,
-    UNDEREXPOSED_L_THRESHOLD, PERSPECTIVE_SKEW_THRESHOLD,
+    CONTRAST_RANGE_THRESHOLD,
 )
 
 

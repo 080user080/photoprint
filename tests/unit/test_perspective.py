@@ -10,7 +10,6 @@
 
 import numpy as np
 import cv2
-import pytest
 
 from processing.perspective import (
     _order_points,

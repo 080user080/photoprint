@@ -14,7 +14,6 @@ import os as _os
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QCheckBox
 from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
 
@@ -265,7 +264,6 @@ class SettingsWindow(QWidget):
 
     @staticmethod
     def _qt_tool_flag():
-        from PyQt6.QtCore import Qt
         return Qt.WindowType.Tool
 
     # ------------------------------------------------------------------

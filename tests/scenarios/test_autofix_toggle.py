@@ -1,5 +1,4 @@
 """Тест перемикання автофікс та слайдерів"""
-import os
 import sys
 from pathlib import Path
 

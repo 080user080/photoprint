@@ -4,12 +4,8 @@ Unit-тести для doc_classifier.py: classify() та _has_color_content().
 
 import numpy as np
 import cv2
-import pytest
 from processing.doc_classifier import (
-    classify, _has_color_content, _has_histogram_color_content,
-    _is_flat_background, CHROMA_PIXEL_THRESHOLD, COLOR_PIXEL_RATIO_MIN,
-    FLAT_BG_UNIFORMITY_THRESH, FLAT_BG_DETAIL_DENSITY_THRESH,
-    FLAT_BG_EDGE_RATIO_MAX, FLAT_BG_LINE_COUNT_MAX,
+    classify, _has_color_content, _is_flat_background, COLOR_PIXEL_RATIO_MIN,
 )
 
 

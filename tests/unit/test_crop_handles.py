@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import QPoint, QPointF, QEvent, Qt
 from PyQt6.QtGui import QMouseEvent
 
-from gui.preview import ImageLabel, CROP_MIN_SIZE_PX, CROP_HANDLE_HIT_TOLERANCE
+from gui.preview import ImageLabel, CROP_MIN_SIZE_PX
 
 
 @pytest.fixture(scope="session")

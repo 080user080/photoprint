@@ -5,8 +5,6 @@
 """
 
 import numpy as np
-import cv2
-import pytest
 from processing.pipeline import run_full_auto
 
 
@@ -138,8 +136,8 @@ class TestFullAutoUniversal:
         # Фонові кути (без тексту) мають бути білими
         corner_tl = result[0:10, 0:10, :]
         corner_br = result[190:200, 190:200, :]
-        assert np.mean(corner_tl == 255) > 0.7, f"Верхній лівий кут не білий"
-        assert np.mean(corner_br == 255) > 0.7, f"Нижній правий кут не білий"
+        assert np.mean(corner_tl == 255) > 0.7, "Верхній лівий кут не білий"
+        assert np.mean(corner_br == 255) > 0.7, "Нижній правий кут не білий"
 
     def test_noise_floor_passed_to_hdr(self):
         """Перевіряє, що noise_floor передається в HDR (не крашиться)."""

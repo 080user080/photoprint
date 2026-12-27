@@ -4,8 +4,6 @@
 """
 
 import numpy as np
-import cv2
-import pytest
 from processing.pipeline import run_autofix
 
 

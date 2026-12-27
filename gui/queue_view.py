@@ -7,7 +7,7 @@ from typing import Optional, List
 from PyQt6.QtWidgets import (
     QWidget, QListWidget, QListWidgetItem, QAbstractItemView, QFrame
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QMimeData, QUrl
+from PyQt6.QtCore import Qt, pyqtSignal, QUrl
 from PyQt6.QtGui  import QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent
 import os
 

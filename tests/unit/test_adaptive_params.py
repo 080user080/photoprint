@@ -4,8 +4,6 @@
 """
 
 import numpy as np
-import cv2
-import pytest
 from processing.pipeline import _compute_adaptive_params
 from processing.diagnostics import diagnose
 

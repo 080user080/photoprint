@@ -1,5 +1,4 @@
 """Тест слайдерів: зміна всіх слайдерів та перевірка прев'ю"""
-import os
 import sys
 from pathlib import Path
 

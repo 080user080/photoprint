@@ -1,5 +1,4 @@
 """Тест пакетної обробки: завантаження кількох файлів, черга, друк"""
-import os
 import sys
 from pathlib import Path
 

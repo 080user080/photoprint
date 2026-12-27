@@ -5,7 +5,7 @@
 from typing import Optional, Dict, Any
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QSlider, QPushButton, QGroupBox, QCheckBox
+    QSlider, QPushButton, QCheckBox
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 

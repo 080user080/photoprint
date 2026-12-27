@@ -25,8 +25,8 @@ if cv2.ocl.haveOpenCL():
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QPushButton, QLabel, QButtonGroup, QRadioButton,
-    QFileDialog, QProgressBar, QScrollArea, QApplication,
-    QSystemTrayIcon, QMenu, QComboBox, QSplitter,
+    QFileDialog, QProgressBar, QApplication,
+    QSystemTrayIcon, QMenu, QSplitter,
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QObject, QTimer, QPoint
 from PyQt6.QtGui import QIcon
@@ -1738,7 +1738,7 @@ class MainWindow(QMainWindow):
         corners = pipeline.detect_corners(self._base_for_perspective, filename=self._current_path)
         if corners is None:
             # Спроба 2: з пониженим порогом площі через _try_external_contour
-            from processing.perspective import _try_external_contour, _refine_corners_subpix, _order_points
+            from processing.perspective import _try_external_contour, _refine_corners_subpix
             import cv2 as _cv2
             _gray = _cv2.cvtColor(self._base_for_perspective, _cv2.COLOR_BGR2GRAY)
             _small_scale = min(800 / max(_gray.shape[:2]), 1.0)
@@ -2401,11 +2401,6 @@ class MainWindow(QMainWindow):
         has_queue = bool(self._queue.get_all_paths())
         has_img   = self._orig is not None
         is_batch  = self._radio_auto.isChecked()
-        try:
-            session = getattr(self, "_edit_session", None)
-        except RuntimeError:
-            session = None
-        in_persp  = session is not None and session.mode is EditMode.PERSPECTIVE
         busy      = self._has_running_threads()
 
         self._btn_print_all.setEnabled(has_queue and is_batch and not busy)

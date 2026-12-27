@@ -6,7 +6,6 @@
 import cv2
 import numpy as np
 from collections import OrderedDict
-from typing import Optional
 
 # Константи для прев'ю
 DEFAULT_PREVIEW_MAX_SIDE = 900

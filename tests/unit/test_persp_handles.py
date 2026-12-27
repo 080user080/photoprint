@@ -25,9 +25,6 @@ from PyQt6.QtGui import QMouseEvent
 
 from gui.preview import (
     ImageLabel,
-    PERSP_HANDLE_INSET_RATIO,
-    PERSP_HANDLE_HIT_TOLERANCE,
-    CROP_HANDLE_HIT_TOLERANCE,
 )
 
 

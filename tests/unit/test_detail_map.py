@@ -2,7 +2,6 @@
 Unit-тесты для processing.detail_map.
 """
 
-import cv2
 import numpy as np
 import pytest
 

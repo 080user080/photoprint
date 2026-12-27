@@ -130,7 +130,7 @@ def auto_detect_corners(image: np.ndarray, max_dim: int = MAX_ANALYSIS_DIM, file
         logger.debug(f"auto_detect_corners: resize до {small.shape[1]}x{small.shape[0]}, scale={scale:.3f}")
     else:
         small = image
-        logger.debug(f"auto_detect_corners: resize не потрібен")
+        logger.debug("auto_detect_corners: resize не потрібен")
 
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
     corners_small = _detect_with_rotation_candidates(gray, filename=filename)
@@ -658,7 +658,7 @@ def _try_hough_lines(gray: np.ndarray) -> np.ndarray | None:
     # Валідація
     valid, quality = _validate_quad_quality(corners, (h, w))
     if not valid:
-        logger.debug(f"_try_hough_lines: валідація провалилась")
+        logger.debug("_try_hough_lines: валідація провалилась")
         return None
 
     logger.debug(f"_try_hough_lines: знайдено кути, якість={quality:.3f}")
@@ -804,7 +804,6 @@ def _validate_quad_quality(pts: np.ndarray, image_shape: tuple) -> tuple[bool, f
         side_len = float(np.linalg.norm(p2 - p1))
         if side_len < 1.0:
             continue
-        mid_expected = (p1 + p2) / 2.0
         # Ми не маємо проміжних точок контуру тут — перевіряємо лише геометрію кутів
         # Тест: чи не "ввігнуті" сторони (cross product знак)
         straightness_scores.append(1.0)  # кути вже впорядковані — базова перевірка пройдена

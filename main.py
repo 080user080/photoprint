@@ -15,7 +15,6 @@ if cv2.ocl.haveOpenCL():
     cv2.ocl.setUseOpenCL(True)
 
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtCore    import Qt
 from gui.main_window import MainWindow
 
 # Константи для кольорів

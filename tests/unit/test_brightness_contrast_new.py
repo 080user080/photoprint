@@ -4,7 +4,6 @@ smart_contrast_percentile, contrast_s_curve, local_contrast_adaptive.
 """
 
 import numpy as np
-import pytest
 from processing import brightness_contrast as bc
 
 

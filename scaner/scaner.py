@@ -11,20 +11,20 @@ import json
 import ast
 import hashlib
 from pathlib import Path
-from typing import List, Optional, Dict, Set, Tuple, Any
+from typing import List, Optional, Dict
 from datetime import datetime
 
 from PyQt6.QtCore import (
-    Qt, QThread, pyqtSignal, QObject, QModelIndex, QSortFilterProxyModel,
-    QStandardPaths, QSettings, QByteArray, QItemSelectionModel
+    Qt, QThread, pyqtSignal, QObject, QSortFilterProxyModel,
+    QSettings, QByteArray
 )
-from PyQt6.QtGui import QStandardItemModel, QStandardItem, QIcon, QAction
+from PyQt6.QtGui import QStandardItemModel, QStandardItem
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLineEdit, QFileDialog, QCheckBox, QRadioButton,
     QButtonGroup, QGroupBox, QTreeView, QPlainTextEdit, QProgressDialog,
-    QMessageBox, QLabel, QSplitter, QScrollArea, QMenu, QStyle,
-    QHeaderView, QComboBox
+    QMessageBox, QLabel, QMenu, QStyle,
+    QComboBox
 )
 
 # ----------------------- Константи -----------------------
@@ -86,7 +86,6 @@ class ScannerWorker(QObject):
             rel_root = Path(root).relative_to(self.root)
             dirs_to_remove = []
             for d in dirs:
-                full_path = Path(root) / d
                 if not self.show_system and d in SYSTEM_DIRS:
                     dirs_to_remove.append(d)
             for d in dirs_to_remove:
@@ -714,7 +713,6 @@ class MainWindow(QMainWindow):
 
         if is_batch:
             levels = ["low", "medium", "full_doc", "high"]
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             for lvl in levels:
                 configs.append({
                     "detail": lvl, "imports": False, "docs": False, "other": False,
