@@ -6,7 +6,8 @@ GUI не звертається до _index напряму — тільки че
 
 import os
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed, Future
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, Future
 from typing import Callable
 import numpy as np
 
@@ -136,6 +137,10 @@ class BatchProcessor:
         on_print_progress(current_1based, total, filename) — для фази 2 (друк)
         on_error(index, filename, message)
         Повертає кількість успішно надрукованих.
+
+        Обробка та друк чергуються через вікно: в пам'яті одночасно тримається
+        не більше window_limit образів, друк іде суворо в порядку черги.
+        Друк стартує, щойно готовий найстаріший файл, не чекаючи всі чергу.
         """
         s = self.settings
         n_workers = self._safe_worker_count(
@@ -195,62 +200,56 @@ class BatchProcessor:
                     del image
                 # processed НЕ видаляємо — він потрібен для друку
 
-        # --- Фаза 1: паралельна обробка ---
-        # results_map: idx -> (path, processed_image | Exception)
-        results_map: dict[int, tuple[str, np.ndarray | Exception]] = {}
+        # Обробка і друк чергуються через вікно: в пам'яті одночасно не більше
+        # window_limit образів; друк суворо в порядку черги (беремо найстаріше
+        # завдання). Інакше велика черга тримала б усі оброблені образи до
+        # кінця фази друку і з'їдала б усю RAM.
+        window_limit = n_workers + 2
+        pending: deque[tuple[int, Future]] = deque()
 
         with ThreadPoolExecutor(max_workers=n_workers) as executor:
-            future_to_idx: dict[Future, int] = {
-                executor.submit(_process_one, i, path): i
-                for i, path in enumerate(self._files)
-            }
+            next_idx = 0
+            while pending or next_idx < total:
+                # Наповнюємо вікно новими завданнями в порядку черги
+                while next_idx < total and len(pending) < window_limit:
+                    path = self._files[next_idx]
+                    pending.append((next_idx, executor.submit(_process_one, next_idx, path)))
+                    next_idx += 1
 
-            for future in as_completed(future_to_idx):
-                idx = future_to_idx[future]
+                # Беремо найстаріше завдання — це гарантує порядок друку
+                idx, future = pending.popleft()
                 path = self._files[idx]
                 filename = os.path.basename(path)
+
                 try:
-                    result_idx, result_path, processed = future.result()
-                    results_map[idx] = (result_path, processed)
+                    _, _, processed = future.result()
                 except Exception as exc:
                     self._logger.error(
                         f"Помилка обробки файлу {filename}: {exc}", exc_info=True
                     )
                     if on_error:
                         on_error(idx, filename, str(exc))
-                    results_map[idx] = (path, exc)
+                    continue
 
-        # --- Фаза 2: послідовний друк у порядку черги ---
-        for i in range(total):
-            if i not in results_map:
-                continue
-            path, result = results_map[i]
-            filename = os.path.basename(path)
+                # Завдання 2.4: прогрес друку
+                if on_print_progress:
+                    on_print_progress(idx + 1, total, filename)
 
-            if isinstance(result, Exception):
-                continue   # вже повідомили через on_error
-
-            # Завдання 2.4: прогрес друку
-            if on_print_progress:
-                on_print_progress(i + 1, total, filename)
-
-            processed = result
-            try:
-                printer_module.print_image(
-                    processed,
-                    printer_name=s.get("printer_name", ""),
-                    jpg_quality=s.get("jpg_quality", DEFAULT_JPG_QUALITY),
-                )
-                printed += 1
-            except Exception as exc:
-                self._logger.error(
-                    f"Помилка друку файлу {filename}: {exc}", exc_info=True
-                )
-                if on_error:
-                    on_error(i, filename, str(exc))
-            finally:
-                del processed
-                del results_map[i]   # звільняємо пам'ять
+                try:
+                    printer_module.print_image(
+                        processed,
+                        printer_name=s.get("printer_name", ""),
+                        jpg_quality=s.get("jpg_quality", DEFAULT_JPG_QUALITY),
+                    )
+                    printed += 1
+                except Exception as exc:
+                    self._logger.error(
+                        f"Помилка друку файлу {filename}: {exc}", exc_info=True
+                    )
+                    if on_error:
+                        on_error(idx, filename, str(exc))
+                finally:
+                    del processed   # звільняємо пам'ять до наступного файлу
 
         self._index = total
         return printed

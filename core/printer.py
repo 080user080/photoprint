@@ -18,15 +18,26 @@ TEMP_FILE_PREFIX = "photoprint_"
 TEMP_FILE_SUFFIX = ".jpg"
 SHELLEXECUTE_SUCCESS_MIN = 32
 TEMP_FILE_DELETE_DELAY_SEC = 5.0
+PRINT_SUBPROCESS_TIMEOUT_SEC = 30.0  # максимум на відправку задачі (mspaint/lp)
 
 
 def _save_temp_jpg(image: np.ndarray, quality: int = DEFAULT_JPG_QUALITY) -> str:
     """Зберігає зображення у тимчасовий JPG файл. Повертає шлях."""
     fd, path = tempfile.mkstemp(suffix=TEMP_FILE_SUFFIX, prefix=TEMP_FILE_PREFIX)
     os.close(fd)
-    params = [cv2.IMWRITE_JPEG_QUALITY, quality]
-    _, buf = cv2.imencode(TEMP_FILE_SUFFIX, image, params)
-    buf.tofile(path)
+    try:
+        params = [cv2.IMWRITE_JPEG_QUALITY, quality]
+        ok, buf = cv2.imencode(TEMP_FILE_SUFFIX, image, params)
+        if not ok:
+            raise RuntimeError("Не вдалося закодувати зображення у JPG")
+        buf.tofile(path)
+    except Exception:
+        # Не лишаємо сміття на диску, якщо кодування/запис не вдалося
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise
     return path
 
 
@@ -90,10 +101,14 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
         printer_name = win32print.GetDefaultPrinter()
 
     hprinter = win32print.OpenPrinter(printer_name)
+    hdc: Any = None
+    mem_dc: Any = None
+    bmp: Any = None
+    img = None
     try:
         # win32ui.CreateDC() не має типових стабів у Pylance (повертає None),
         # тому анотуємо як Any, щоб уникнути хибних reportAttributeAccessIssue.
-        hdc: Any = win32ui.CreateDC()
+        hdc = win32ui.CreateDC()
         hdc.CreatePrinterDC(printer_name)
         hdc.StartDoc(path)
         hdc.StartPage()
@@ -111,8 +126,8 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
         draw_h = int(img.height * scale)
 
         # Малюємо зображення в пам'яті
-        mem_dc: Any = hdc.CreateCompatibleDC()
-        bmp: Any = win32ui.CreateBitmap()
+        mem_dc = hdc.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
         bmp.CreateCompatibleBitmap(hdc, img.width, img.height)
         mem_dc.SelectObject(bmp)
         dib.draw(mem_dc.GetHandleOutput(), (0, 0, img.width, img.height))
@@ -122,8 +137,19 @@ def _print_windows_win32(path: str, printer_name: str) -> None:
 
         hdc.EndPage()
         hdc.EndDoc()
-        hdc.DeleteDC()
     finally:
+        # Звільняємо всі GDI-ресурси — інакше після кожного друку DC/HBITMAP
+        # накопичуються, і програма з часом вичерпує ліміт GDI-об'єктів процесу.
+        # Порядок важливий: спочатку DC (він тримає вибраним bmp), потім bmp —
+        # інакше DeleteObject для bmp поверне помилку "об'єкт вибрано в DC"
+        if mem_dc is not None:
+            mem_dc.DeleteDC()
+        if bmp is not None:
+            bmp.DeleteDC()
+        if img is not None:
+            img.close()
+        if hdc is not None:
+            hdc.DeleteDC()
         win32print.ClosePrinter(hprinter)
 
 
@@ -150,10 +176,18 @@ def _print_windows(path: str, printer_name: str) -> None:
 
     # 2. mspaint /pt (якщо printer_name задано)
     if printer_name:
-        result = subprocess.run(
-            ["mspaint", "/pt", path, printer_name],
-            capture_output=True, text=True
-        )
+        try:
+            result = subprocess.run(
+                ["mspaint", "/pt", path, printer_name],
+                capture_output=True, text=True,
+                timeout=PRINT_SUBPROCESS_TIMEOUT_SEC,
+            )
+        except subprocess.TimeoutExpired:
+            logger.error(f"mspaint /pt не відповів за {PRINT_SUBPROCESS_TIMEOUT_SEC} с")
+            raise RuntimeError(
+                f"Помилка друку: mspaint не відповів за {int(PRINT_SUBPROCESS_TIMEOUT_SEC)} секунд.\n"
+                f"Можливо, принтер '{printer_name}' завис — перевірте чергу друку."
+            )
         if result.returncode == 0:
             logger.info("Друк через mspaint /pt успішний")
             return
@@ -183,7 +217,14 @@ def _print_unix(path: str, printer_name: str) -> None:
     if printer_name:
         cmd += ["-d", printer_name]
     cmd.append(path)
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True,
+            timeout=PRINT_SUBPROCESS_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired:
+        logger.error(f"lp не відповів за {PRINT_SUBPROCESS_TIMEOUT_SEC} с")
+        raise RuntimeError(f"lp не відповів за {int(PRINT_SUBPROCESS_TIMEOUT_SEC)} секунд")
     if result.returncode != 0:
         logger.error(f"lp помилка: {result.stderr}")
         raise RuntimeError(f"lp помилка: {result.stderr}")
