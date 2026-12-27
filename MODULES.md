@@ -62,9 +62,10 @@
 - `scaner.py` — PyQt6-обгортка генерації контекст-звітів про Python-проєкт.
   Вихід — теки ContextReports_* у корені проєкту. Має власний settings.ini.
 
-## tools/ — допоміжні засоби розробки
-- `standalone/shadow_remove_gui.py` — окреме GUI для тестування shadow_remove
-  (деталі — у tools/standalone/README.md).
+## old/ — архів legacy-коду (не імпортується основною програмою)
+- `tools/standalone/shadow_remove_gui.py` — старий окремий tkinter-GUI ручного
+  тестування видалення тіней; алгоритм у ньому застарів (розійшовся з
+  processing/shadow_remove.py). Перенесено з tools/ рішенням розробника 27.12.2026.
 
 ## models/
 - `face_detection_yunet.onnx` (~227 КБ) — модель детекції обличчя YuNet.
