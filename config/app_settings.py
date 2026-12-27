@@ -5,6 +5,7 @@
 
 import configparser
 import os
+import tempfile
 
 _DEFAULT_PATH = os.path.join(os.path.dirname(__file__), "settings.ini")
 
@@ -62,9 +63,7 @@ DEFAULT_UNIVERSAL_WHITE_BACKGROUND_ENABLED = False
 DEFAULT_UNIVERSAL_COLOR_CAST_ENABLED = False
 
 # Константи для паралельної обробки
-import os as _os
-
-DEFAULT_WORKER_THREADS = min(_os.cpu_count() or 4, 8)
+DEFAULT_WORKER_THREADS = min(os.cpu_count() or 4, 8)
 # Для Ryzen 7 7700: cpu_count()=16, обмежуємо 8 щоб не вичерпати RAM
 # (кожен потік тримає в пам'яті 1 повноформатне зображення ~20-50MB)
 DEFAULT_MAX_WORKER_THREADS = 16
@@ -267,6 +266,18 @@ def save(settings: dict, path=None):
     }
 
     target = _get_path(path)
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "w", encoding="utf-8") as f:
-        cfg.write(f)
+    folder = os.path.dirname(target)
+    os.makedirs(folder, exist_ok=True)
+    # Атомарний запис: спочатку у тимчасовий файл у тій самій папці, потім replace.
+    # Якщо процес впаде посеред запису — старий settings.ini залишиться цілим.
+    fd, tmp_path = tempfile.mkstemp(dir=folder, prefix=".settings_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            cfg.write(f)
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
