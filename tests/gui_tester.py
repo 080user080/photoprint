@@ -483,7 +483,6 @@ class GUITester:
             "контраст":    {"y": 0.78, "x_start": 0.54, "x_end": 0.68},
             "contrast":    {"y": 0.78, "x_start": 0.54, "x_end": 0.68},
             "різкість":    {"y": 0.82, "x_start": 0.22, "x_end": 0.36},
-            "різкість":   {"y": 0.82, "x_start": 0.22, "x_end": 0.36},
             "sharpness":   {"y": 0.82, "x_start": 0.22, "x_end": 0.36},
             "sharpen":     {"y": 0.82, "x_start": 0.22, "x_end": 0.36},
             "hdr":         {"y": 0.82, "x_start": 0.38, "x_end": 0.52},

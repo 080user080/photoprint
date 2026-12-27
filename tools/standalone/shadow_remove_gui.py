@@ -483,7 +483,10 @@ class ShadowRemoverApp(tk.Tk):
 
             self.after(0, lambda: self._finish(status))
         except Exception as exc:
-            self.after(0, lambda: self._error(str(exc)))
+            # Python стирає exc після виходу з блоку except —
+            # лямбда має поймати текст повідомлення в msg заздалегідь
+            msg = str(exc)
+            self.after(0, lambda: self._error(msg))
 
     def _finish(self, status: str):
         self._progress.stop()

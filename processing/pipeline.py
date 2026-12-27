@@ -104,18 +104,6 @@ def decide_shadow_remove(
         return True, f"doc_type={doc_type}"
 
     return False, ""
-    # Для нелінійних методів — тільки додатна сила
-    strength = max(0.0, value)
-    if strength < EPSILON:
-        return image.copy()
-    if mode == "percentile":
-        return bc.smart_contrast_percentile(image, strength=strength)
-    elif mode == "s_curve":
-        return bc.contrast_s_curve(image, strength=strength)
-    elif mode == "adaptive":
-        return bc.local_contrast_adaptive(image, strength=strength)
-    else:
-        return bc.apply_contrast(image, value)
 
 
 def run_autofix(
