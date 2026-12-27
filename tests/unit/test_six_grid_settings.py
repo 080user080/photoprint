@@ -1,0 +1,117 @@
+"""
+Тести сторінки налаштувань «шість квадратів»: віджети на вікні,
+apply/collect із типовими значеннями, Wiring у SettingsWindow та
+round-trip через settings.ini.
+"""
+
+import os
+import tempfile
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication
+
+from config import app_settings
+from gui.settings_constants import SECTIONS
+from gui.settings_six_grid_page import (
+    _FIELDS, apply_six_grid, build_six_grid_page, collect_six_grid,
+)
+
+_FIELD_KEYS = {field[0] for field in _FIELDS}
+_SIX_GRID_KEYS = _FIELD_KEYS | {"six_grid_enabled"}
+
+
+class _FakeWindow:
+    pass
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    yield app
+
+
+def test_build_creates_widgets_on_window(qapp):
+    window = _FakeWindow()
+    box = build_six_grid_page(window)   # box тримаємо: віджети живуть доти, доки живий box
+    assert box is not None
+    assert window._cb_six_grid_enabled is not None
+    assert set(window._six_grid_spins) == _FIELD_KEYS
+
+
+def test_apply_defaults_when_keys_missing(qapp):
+    window = _FakeWindow()
+    _keep = build_six_grid_page(window)
+    apply_six_grid(window, {})
+    assert window._cb_six_grid_enabled.isChecked() is False
+    for key, _label, _tip, _mn, _mx, _step, _dec, default in _FIELDS:
+        assert window._six_grid_spins[key].value() == pytest.approx(default), key
+
+
+def test_roundtrip_custom_values(qapp):
+    window = _FakeWindow()
+    _keep = build_six_grid_page(window)
+    values = {
+        "six_grid_enabled": True,
+        "six_grid_sharpen_strength": 0.75,
+        "six_grid_blur_highlight_strength": 1.2,
+        "six_grid_autofix_contrast": 0.3,
+    }
+    apply_six_grid(window, values)
+    collected = collect_six_grid(window)
+    assert collected["six_grid_enabled"] is True
+    assert collected["six_grid_sharpen_strength"] == pytest.approx(0.75)
+    assert collected["six_grid_blur_highlight_strength"] == pytest.approx(1.2)
+    assert collected["six_grid_autofix_contrast"] == pytest.approx(0.3)
+    # Решта ключів притомна
+    assert _SIX_GRID_KEYS <= set(collected)
+
+
+def test_settings_window_has_page_and_keys(qapp):
+    from gui.settings_window import SettingsWindow
+
+    window = SettingsWindow()
+    assert window._stack.count() == len(SECTIONS)
+    collected = window._collect_settings()
+    assert _SIX_GRID_KEYS <= set(collected)
+
+
+def test_settings_window_apply_then_collect(qapp):
+    from gui.settings_window import SettingsWindow
+
+    window = SettingsWindow()
+    window._apply_settings({
+        "six_grid_enabled": True,
+        "six_grid_sharpen_strength": 0.66,
+    })
+    assert window._cb_six_grid_enabled.isChecked() is True
+    assert window._six_grid_spins["six_grid_sharpen_strength"].value() == pytest.approx(0.66)
+    assert window._collect_settings()["six_grid_sharpen_strength"] == pytest.approx(0.66)
+
+
+def test_roundtrip_via_ini(qapp):
+    fd, path = tempfile.mkstemp(suffix=".ini")
+    os.close(fd)
+    try:
+        values = {
+            "six_grid_enabled": True,
+            "six_grid_blur_sharpen_strength": 0.85,
+            "six_grid_contrast_low": 3.0,
+        }
+        app_settings.save(values, path)
+        loaded = app_settings.load(path)
+
+        from gui.settings_window import SettingsWindow
+
+        window = SettingsWindow()
+        window._apply_settings(loaded)
+        collected = window._collect_settings()
+        assert collected["six_grid_enabled"] is True
+        assert collected["six_grid_blur_sharpen_strength"] == pytest.approx(0.85)
+        assert collected["six_grid_contrast_low"] == pytest.approx(3.0)
+    finally:
+        os.unlink(path)

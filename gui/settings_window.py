@@ -17,6 +17,7 @@ from PyQt6.QtGui import QColor
 from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
 from gui.settings_classify_page import build_classify_page
+from gui.settings_six_grid_page import apply_six_grid, build_six_grid_page, collect_six_grid
 from gui.settings_tests_page import build_tests_page
 
 from gui.settings_constants import (
@@ -115,6 +116,7 @@ class SettingsWindow(QWidget):
         self._stack.addWidget(_make_scroll_page(self._page_format_save()))
         self._stack.addWidget(_make_scroll_page(self._page_printer_mode()))
         self._stack.addWidget(_make_scroll_page(self._page_appearance()))
+        self._stack.addWidget(_make_scroll_page(build_six_grid_page(self)))
         self._stack.addWidget(_make_scroll_page(self._page_tests()))
 
         self._sidebar.currentRowChanged.connect(self._stack.setCurrentIndex)
@@ -857,8 +859,11 @@ class SettingsWindow(QWidget):
         self._cb_test_images.setChecked(s.get("test_images_enabled", False))
         self._edit_test_folder.setText(s.get("test_images_folder", ""))
 
+        # Режим «шість квадратів»
+        apply_six_grid(self, s)
+
     def _collect_settings(self) -> dict:
-        return {
+        result = {
             "autofix_enabled":    self._cb_autofix.isChecked(),
             "auto_apply_autofix": self._cb_auto_apply.isChecked(),
             "after_crop_action":  self._combo_after_crop.currentData(),
@@ -926,6 +931,8 @@ class SettingsWindow(QWidget):
             "test_images_enabled": self._cb_test_images.isChecked(),
             "test_images_folder": self._edit_test_folder.text().strip(),
         }
+        result.update(collect_six_grid(self))
+        return result
 
     def _save(self):
         s = self._collect_settings()

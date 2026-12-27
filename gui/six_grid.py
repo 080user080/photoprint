@@ -40,7 +40,8 @@ def np_to_pixmap(image: np.ndarray) -> QPixmap:
     """BGR numpy → QPixmap (зменшення робить викликач — тут лише вивід)."""
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     h, w, ch = rgb.shape
-    qimg = QImage(rgb.data.tobytes(), w, h, ch * w, QImage.Format.Format_RGB888)
+    data = rgb.data.tobytes()   # буфер тримаємо до копіювання в QPixmap
+    qimg = QImage(data, w, h, ch * w, QImage.Format.Format_RGB888)
     return QPixmap.fromImage(qimg)
 
 
