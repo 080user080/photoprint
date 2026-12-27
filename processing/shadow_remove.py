@@ -86,7 +86,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 # Константи для background estimation (прохід 1 — морфологія)
-MORPH_MAX_ANALYSIS_SIDE = 1000   # макс. розмір сторони для морфології (пікселів); більше → downscale
+MORPH_MAX_ANALYSIS_SIDE = 750    # макс. розмір сторони для морфології; більше → downscale (1000→750: −105 мс/кадр, відхилення ≤0,73/255)
 
 BLUR_KERNEL_MIN = 21       # мінімальний розмір ядра GaussianBlur (непарне)
 BLUR_KERNEL_MAX = 201      # максимальний розмір ядра
