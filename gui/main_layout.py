@@ -9,9 +9,10 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QButtonGroup, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-    QRadioButton, QSplitter, QVBoxLayout, QWidget,
+    QRadioButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from gui import six_grid_session
 from gui.controls import ControlsPanel
 from gui.preview import PreviewPanel
 from gui.queue_view import QueueView
@@ -111,6 +112,10 @@ def build_ui(window):
         window._status_file_label.setStyleSheet("color: #888888; font-size: 12px; padding-right: 8px;")
         sb.addPermanentWidget(window._status_file_label)
 
+    # Сесія «шість квадратів»: віджет сітки у стек вигляду + сигнали.
+    # Головне вікно про сесію не знає — вся поведінка лишається в сесії.
+    six_grid_session.setup(window)
+
 
 
 def build_queue_panel(window):
@@ -178,7 +183,20 @@ def build_preview_panel(window):
     window._progress = QProgressBar()
     window._progress.setVisible(False)
 
-    center.addWidget(window._preview, 1)
+    # Стек вигляду: сторінка 0 — До/Після, сторінка 1 — сітка «шість квадратів»
+    # (додає six_grid_session.setup). Кнопка повернення до сітки — прихована,
+    # показується сесією після вибору варіанта.
+    window._view_stack = QStackedWidget()
+    window._view_stack.addWidget(window._preview)
+
+    window._btn_back_grid = QPushButton("← До сітки «шість квадратів»")
+    window._btn_back_grid.setObjectName("btn_back_grid")
+    window._btn_back_grid.setVisible(False)
+    window._btn_back_grid.setFixedHeight(BUTTON_HEIGHT)
+    window._btn_back_grid.setStyleSheet(window._btn_style("#555555"))
+
+    center.addWidget(window._btn_back_grid)
+    center.addWidget(window._view_stack, 1)
     center.addWidget(window._progress)
     window._center_widget = center_widget
     return center_widget, center

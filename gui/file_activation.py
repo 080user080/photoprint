@@ -8,6 +8,7 @@
 import numpy as np
 
 from core import loader
+from gui import six_grid_session
 from utils import image_utils
 
 
@@ -36,6 +37,15 @@ def activate_file(window, path: str, img: np.ndarray, *, run_autofix_on_first: b
     had_settings = window._per_file.get(path) is not None
     window._restore_file_settings(path)
     window._preview.set_before(image_utils.make_preview(img))
+    if six_grid_session.is_enabled(window):
+        # Режим «шість квадратів»: сітка замість До/Після, варіанти — у фоні.
+        # Авто- autofix тут не запускаємо: вибір варіанта робить людина.
+        window._base = img.copy()
+        window._processed = window._base.copy()
+        window._preview.set_after(image_utils.make_preview(window._processed))
+        window._update_buttons()
+        six_grid_session.start_for_file(window, img)
+        return
     saved = (getattr(window, "_per_file_state", {}) or {}).get(path) or {}
     if saved.get("base") is not None:
         window._base = saved["base"]
