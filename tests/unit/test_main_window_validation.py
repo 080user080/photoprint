@@ -2,13 +2,15 @@
 Тести для спільної валідації кутів перспективи (TODO 3.3-b).
 
 _do_persp_manual мав власну inline-копію перевірки меж, яка дублювала
-_validate_corners_in_bounds. Після заміни єдиною точкою правди став метод
-_validate_corners_in_bounds — цей файл перевіряє його поведінку на всіх
-граничних випадках та еквівалентність старій inline-логіці.
+validate_corners_in_bounds. Після декомпозиції єдиною точкою правди стала
+функція validate_corners_in_bounds у gui/preview_points.py — цей файл
+перевіряє її поведінку на всіх граничних випадках та еквівалентність
+старій inline-логіці.
 """
 
 import numpy as np
 
+from gui import preview_points
 from gui.main_window import MainWindow
 
 
@@ -17,13 +19,8 @@ from gui.main_window import MainWindow
 # ---------------------------------------------------------------------------
 
 def _validate(corners: np.ndarray, image: np.ndarray) -> bool:
-    """
-    Викликає MainWindow._validate_corners_in_bounds без створення GUI-екземпляра.
-
-    Метод не використовує self (чиста функція логіки меж), тому передаємо None.
-    Це дозволяє тестувати без QApplication і без ініціалізації MainWindow.
-    """
-    return MainWindow._validate_corners_in_bounds(None, corners, image)
+    """Викликає чисту функцію логіки меж без створення GUI-екземпляра."""
+    return preview_points.validate_corners_in_bounds(corners, image)
 
 
 def _square_image(h: int = 400, w: int = 300) -> np.ndarray:
@@ -41,7 +38,7 @@ def _corners(points) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 class TestValidateCornersInBounds:
-    """Перевірка методу _validate_corners_in_bounds."""
+    """Перевірка функції validate_corners_in_bounds."""
 
     def setup_method(self):
         self.image = _square_image(h=400, w=300)
@@ -288,4 +285,4 @@ class TestDoPerspManualUsesSharedValidation:
         assert "margin_y = int(h_img * 0.20)" not in source
 
         # Нова логіка — виклик спільного методу
-        assert "_validate_corners_in_bounds(corners, self._base_for_perspective)" in source
+        assert "validate_corners_in_bounds(corners, self._base_for_perspective)" in source

@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
+from gui.settings_tests_page import build_tests_page
 
 # Константи для layout
 WINDOW_MIN_WIDTH = 1100
@@ -880,40 +881,9 @@ class SettingsWindow(QWidget):
 
     def _page_tests(self) -> QWidget:
         """Сторінка тестових зображень — автозавантаження при старті."""
-        box = QGroupBox("Тестові зображення")
-        box.setStyleSheet(GROUPBOX_STYLE)
-        form = QFormLayout(box)
-
-        self._cb_test_images = QCheckBox()
-        self._cb_test_images.setToolTip(
-            "При старті програми автоматично завантажувати в чергу\n"
-            "зображення з тестової папки."
+        box, self._cb_test_images, self._edit_test_folder = build_tests_page(
+            self._browse_test_folder, GROUPBOX_STYLE, BROWSE_BUTTON_WIDTH
         )
-        form.addRow("Завантажувати тестові зображення при старті:", self._cb_test_images)
-
-        self._edit_test_folder = QLineEdit()
-        self._edit_test_folder.setPlaceholderText("(порожньо = <корінь проєкту>/tests/test_images)")
-        self._edit_test_folder.setToolTip(
-            "Шлях до папки з тестовими зображеннями.\n"
-            "Порожнє поле = використовується стандартна папка tests/test_images."
-        )
-        btn_browse = QPushButton("…")
-        btn_browse.setFixedWidth(BROWSE_BUTTON_WIDTH)
-        btn_browse.clicked.connect(self._browse_test_folder)
-
-        folder_row = QHBoxLayout()
-        folder_row.addWidget(self._edit_test_folder)
-        folder_row.addWidget(btn_browse)
-        form.addRow("Папка тестових зображень:", folder_row)
-
-        desc = QLabel(
-            "При увімкненні програма автоматично додає зображення з вказаної папки\n"
-            "у чергу при кожному старті. Зміни застосовуються при наступному запуску."
-        )
-        desc.setStyleSheet("color:#555; font-size:11px;")
-        desc.setWordWrap(True)
-        form.addRow(desc)
-
         return box
 
     def _browse_test_folder(self):

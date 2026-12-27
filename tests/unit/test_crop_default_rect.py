@@ -24,6 +24,7 @@ from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QCursor
 
 from gui.preview import ImageLabel, PreviewPanel
+from gui import preview_points
 
 
 @pytest.fixture(scope="session")
@@ -59,7 +60,7 @@ class TestFullFrameCropCorners:
     def test_returns_exact_frame_bounds(self):
         w = _make_window()
         img = np.zeros((50, 40, 3), dtype=np.uint8)
-        corners = w._full_frame_crop_corners(img)
+        corners = preview_points.full_frame_crop_corners(img)
         assert corners.shape == (4, 2)
         assert corners.dtype == np.float32
         expected = np.array([
@@ -73,7 +74,7 @@ class TestFullFrameCropCorners:
     def test_returns_exact_frame_bounds_small(self):
         w = _make_window()
         img = np.zeros((1, 1, 3), dtype=np.uint8)
-        corners = w._full_frame_crop_corners(img)
+        corners = preview_points.full_frame_crop_corners(img)
         expected = np.array([
             [0, 0],
             [0, 0],
@@ -85,7 +86,7 @@ class TestFullFrameCropCorners:
     def test_returns_exact_frame_bounds_wide(self):
         w = _make_window()
         img = np.zeros((10, 100, 3), dtype=np.uint8)
-        corners = w._full_frame_crop_corners(img)
+        corners = preview_points.full_frame_crop_corners(img)
         expected = np.array([
             [0, 0],
             [99, 0],
@@ -130,7 +131,7 @@ class TestOnCropSessionRequested:
         w._on_crop_session_requested()
         assert w._crop_detection_in_progress is False
 
-    def test_uses_cache_without_detection(self):
+    def test_uses_cache_without_detection(self, monkeypatch):
         w = _make_window()
         base = np.zeros((50, 40, 3), dtype=np.uint8)
         w._base = base
@@ -147,7 +148,8 @@ class TestOnCropSessionRequested:
                 "set_crop_ready": lambda self, ready: None,
             })()
         })()
-        w._corners_to_preview_pts = lambda corners, source: [QPoint(int(c[0]), int(c[1])) for c in corners]
+        monkeypatch.setattr(preview_points, "corners_to_preview_pts",
+                            lambda corners, source: [QPoint(int(c[0]), int(c[1])) for c in corners])
 
         w._on_crop_session_requested()
 
@@ -156,7 +158,7 @@ class TestOnCropSessionRequested:
         # Детекція не запускалась
         assert w._crop_detection_in_progress is False
 
-    def test_uses_full_frame_immediately_when_cache_invalid(self):
+    def test_uses_full_frame_immediately_when_cache_invalid(self, monkeypatch):
         w = _make_window()
         base = np.zeros((50, 40, 3), dtype=np.uint8)
         w._base = base
@@ -170,9 +172,8 @@ class TestOnCropSessionRequested:
                 "set_crop_ready": lambda self, ready: None,
             })()
         })()
-        w._corners_to_preview_pts = lambda corners, source: [
-            QPoint(int(c[0]), int(c[1])) for c in corners
-        ]
+        monkeypatch.setattr(preview_points, "corners_to_preview_pts",
+                            lambda corners, source: [QPoint(int(c[0]), int(c[1])) for c in corners])
 
         w._on_crop_session_requested()
 

@@ -15,8 +15,6 @@ from typing import Optional, Dict, Any
 import numpy as np
 import cv2
 
-from PyQt6.QtWidgets import QSizePolicy
-
 # OpenCV threading / OpenCL (Task 3)
 cv2.setNumThreads(cv2.getNumberOfCPUs())
 if cv2.ocl.haveOpenCL():
@@ -28,7 +26,7 @@ from PyQt6.QtWidgets import (
     QFileDialog, QProgressBar, QApplication,
     QSystemTrayIcon, QMenu, QSplitter,
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QObject, QTimer, QPoint
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QObject, QTimer
 from PyQt6.QtGui import QIcon
 
 # WM_DROPFILES — єдиний надійний механізм Drag&Drop на Windows 10/11 з PyQt6
@@ -39,11 +37,11 @@ from gui.preview         import PreviewPanel
 from gui.edit_state      import EditMode, EditSession
 from gui.queue_view      import QueueView
 from gui.controls        import ControlsPanel
+from gui                 import preview_points
 from gui.settings_window import SettingsWindow
 from batch.batch_processor import BatchProcessor
 from processing import pipeline
 from utils import file_utils, image_utils
-from utils.coord_transform import image_to_preview_points, preview_to_image_points
 from utils.logger import get_logger
 from config import app_settings
 
@@ -1051,7 +1049,7 @@ class MainWindow(QMainWindow):
         self._pending_deskew_result = None
         self._clear_edit_mode()
         self._preview.disable_perspective_edit()
-        self._unfreeze_preview_panels()
+        preview_points.unfreeze_preview_panels(self._preview)
         self._preview.set_before(image_utils.make_preview(self._orig if self._orig is not None else new_base))  # «ДО» = завжди оригінал файлу, а не проміжний стан відкату
         self._preview.set_after(image_utils.make_preview(new_base))
         # TODO1.1: відновлюємо індикатор Auto Fix із знімку (якщо збережено)
@@ -1136,7 +1134,7 @@ class MainWindow(QMainWindow):
         self._persp_drag_applied = False
         self._clear_edit_mode()
         self._preview.disable_perspective_edit()
-        self._unfreeze_preview_panels()
+        preview_points.unfreeze_preview_panels(self._preview)
 
     def _commit_pending_perspective(self, commit: bool = True) -> None:
         """TODO1.5: комітить незавершену ручну перспективу в _base ТІЛЬКИ якщо
@@ -1574,9 +1572,9 @@ class MainWindow(QMainWindow):
                 corners = corners_before if corners_before is not None else pipeline.detect_corners(result)
                 if corners is not None and self._base_for_perspective is not None:
                     # Завдання 3.3: валідація точок у межах зображення
-                    if not self._validate_corners_in_bounds(corners, self._base_for_perspective):
+                    if not preview_points.validate_corners_in_bounds(corners, self._base_for_perspective):
                         self._logger.debug("_do_persp_auto: кути поза межами, fallback до default")
-                        corners = self._default_perspective_corners(self._base_for_perspective)
+                        corners = preview_points.default_perspective_corners(self._base_for_perspective)
                         status = "Документ не знайдено — встановіть точки вручну (auto-detect поза межами)"
                     self._perspective_corners = corners.copy()
                     self._show_perspective_points(corners, status)
@@ -1588,7 +1586,7 @@ class MainWindow(QMainWindow):
                 if self._base_for_perspective is not None:
                     prev_source = image_utils.make_preview(self._base_for_perspective)
                     # Завдання 3.5: фіксуємо розмір панелей (якщо увійшли в перспективу)
-                    self._freeze_preview_panels()
+                    preview_points.freeze_preview_panels(self._preview)
                     self._preview.set_before(prev_source)
                 # Результат (perspective applied) — показуємо на AFTER
                 self._processed = result
@@ -1631,40 +1629,6 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_btn_cancel_deskew') and self._btn_cancel_deskew is not None:
             self._btn_cancel_deskew.setVisible(visible)
 
-    def _corners_to_preview_pts(
-        self,
-        corners: np.ndarray,
-        source: np.ndarray,
-    ) -> list[QPoint]:
-        """Масштабує кути з простору source у простір make_preview(source)."""
-        prev = image_utils.make_preview(source)
-        points = image_to_preview_points(
-            corners, source.shape[:2], prev.shape[:2]
-        )
-        return [QPoint(int(point[0]), int(point[1])) for point in points]
-
-    def _preview_pts_to_corners(
-        self,
-        points: list[QPoint],
-        source: np.ndarray,
-    ) -> np.ndarray:
-        """Масштабує точки з простору make_preview(source) у простір source."""
-        prev = image_utils.make_preview(source)
-        values = [[point.x(), point.y()] for point in points]
-        return preview_to_image_points(values, source.shape[:2], prev.shape[:2])
-
-    def _freeze_preview_panels(self) -> None:
-        """Фіксує розмір панелей прев'ю під час редагування перспективи (Завд. 3.5)."""
-        for panel in (self._preview._before, self._preview._after):
-            panel.setFixedSize(panel.size())
-
-    def _unfreeze_preview_panels(self) -> None:
-        """Відновлює автоматичний ресайз панелей прев'ю (Завд. 3.5)."""
-        for panel in (self._preview._before, self._preview._after):
-            panel.setMinimumSize(280, 280)
-            panel.setMaximumSize(16777215, 16777215)
-            panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-
     def _show_perspective_points(
         self, corners: np.ndarray, status_msg: str
     ) -> None:
@@ -1675,38 +1639,18 @@ class MainWindow(QMainWindow):
         prev_source = image_utils.make_preview(self._base_for_perspective)
         self._preview.set_before(prev_source)
         # Масштабуємо кути
-        pts = self._corners_to_preview_pts(corners, self._base_for_perspective)
+        pts = preview_points.corners_to_preview_pts(corners, self._base_for_perspective)
         self._preview.enable_perspective_edit(pts)
         self._set_status(status_msg)
-
-    def _validate_corners_in_bounds(self, corners: np.ndarray, image: np.ndarray) -> bool:
-        """Перевіряє чи всі кути в межах [-20%, 120%] розміру зображення."""
-        h, w = image.shape[:2]
-        for c in corners:
-            if c[0] < -w * 0.2 or c[0] > w * 1.2 or c[1] < -h * 0.2 or c[1] > h * 1.2:
-                return False
-        return True
-
-    def _default_perspective_corners(self, image: np.ndarray) -> np.ndarray:
-        """Повертає кути 80% центру зображення (10% відступ з кожного краю)."""
-        h, w = image.shape[:2]
-        margin_x = int(w * 0.10)
-        margin_y = int(h * 0.10)
-        return np.array([
-            [margin_x, margin_y],
-            [w - margin_x, margin_y],
-            [w - margin_x, h - margin_y],
-            [margin_x, h - margin_y],
-        ], dtype=np.float32)
 
     def _do_persp_manual_fallback(self):
         """Ручний режим з дефолтними точками (80% центру _base_for_perspective)."""
         source = self._base_for_perspective if self._base_for_perspective is not None else self._base
         if source is None:
             return
-        corners = self._default_perspective_corners(source)
+        corners = preview_points.default_perspective_corners(source)
         self._perspective_corners = corners
-        pts = self._corners_to_preview_pts(corners, source)
+        pts = preview_points.corners_to_preview_pts(corners, source)
         self._preview.enable_perspective_edit(pts)
         self._set_status("Документ не знайдено — встановіть точки вручну")
 
@@ -1750,15 +1694,15 @@ class MainWindow(QMainWindow):
                 status = "Тягніть кути для корекції перспективи (знайдено резервним методом)" + \
                     " | Перетягуйте кольорові точки (TL=червона, TR=зелена, BR=синя, BL=жовта)"
             else:
-                corners = self._default_perspective_corners(self._base_for_perspective)
+                corners = preview_points.default_perspective_corners(self._base_for_perspective)
                 status = "Встановіть кути вручну (документ не знайдено)"
         else:
             # Завдання 7.1: валідація — чи точки в межах [-20%, 120%] від розмірів зображення.
             # Використовуємо спільний метод _validate_corners_in_bounds (TODO 3.3-b),
             # щоб уникнути дублювання логіки з _do_persp_auto.
-            if not self._validate_corners_in_bounds(corners, self._base_for_perspective):
+            if not preview_points.validate_corners_in_bounds(corners, self._base_for_perspective):
                 self._logger.debug("_do_persp_manual: точки за межами +-20%, fallback до default")
-                corners = self._default_perspective_corners(self._base_for_perspective)
+                corners = preview_points.default_perspective_corners(self._base_for_perspective)
                 status = "Документ не знайдено — встановіть точки вручну (auto-detect поза межами)"
             else:
                 status = "Тягніть кути для корекції перспективи" + \
@@ -1778,9 +1722,9 @@ class MainWindow(QMainWindow):
         except Exception:
             self._preview.set_after(prev_source)
         # Завдання 3.5: фіксуємо розмір панелей
-        self._freeze_preview_panels()
+        preview_points.freeze_preview_panels(self._preview)
         # Виставляємо точки на BEFORE
-        pts = self._corners_to_preview_pts(corners, self._base_for_perspective)
+        pts = preview_points.corners_to_preview_pts(corners, self._base_for_perspective)
         self._preview.enable_perspective_edit(pts)
         self._set_status(status)
         # Застосовуємо слайдери до результату перспективи
@@ -1802,7 +1746,7 @@ class MainWindow(QMainWindow):
         self._commit_base_result(result, "Перспективу скинуто", update_before=True)
         self._preview.disable_perspective_edit()
         # Завдання 3.5: розморожуємо панелі
-        self._unfreeze_preview_panels()
+        preview_points.unfreeze_preview_panels(self._preview)
         self._perspective_corners = None  # скидаємо збережені кути
         self._perspective_cached_result = None
         self._clear_edit_mode()
@@ -1845,7 +1789,7 @@ class MainWindow(QMainWindow):
         if self._base_for_perspective is None or len(points) != 4:
             return
         try:
-            corners = self._preview_pts_to_corners(points, self._base_for_perspective)
+            corners = preview_points.preview_pts_to_corners(points, self._base_for_perspective)
             self._perspective_corners = corners
             persp_result = pipeline.run_perspective_manual(
                 self._base_for_perspective, corners
@@ -1899,20 +1843,6 @@ class MainWindow(QMainWindow):
             self._crop_source = source
         return source
 
-    def _full_frame_crop_corners(self, image: np.ndarray) -> np.ndarray:
-        """TODO2 крок 3.5: повертає 4 кути точно по межах зображення.
-
-        На відміну від _default_perspective_corners (80% центр з відступом),
-        тут потрібен "весь кадр без штучного відступу".
-        """
-        h, w = image.shape[:2]
-        return np.array([
-            [0, 0],
-            [w - 1, 0],
-            [w - 1, h - 1],
-            [0, h - 1],
-        ], dtype=np.float32)
-
     def _cleanup_crop_detect_thread(self) -> None:
         """TODO2 крок 3.2: безпечно завершує crop-detect потік та звільняє ресурси."""
         if self._crop_detect_thread is not None:
@@ -1945,18 +1875,18 @@ class MainWindow(QMainWindow):
         if (self._crop_default_corners_full is not None
                 and self._crop_default_corners_base_id == base_id):
             self._preview._before.set_crop_rect(
-                self._corners_to_preview_pts(self._crop_default_corners_full, source)
+                preview_points.corners_to_preview_pts(self._crop_default_corners_full, source)
             )
             self._preview._before.set_crop_ready(True)
             return
 
         # TODO: авто-детекція контуру документа тимчасово вимкнена — рамка
         # стартує на весь кадр (рішення Блоку 3, 2026-08).
-        corners_full = self._full_frame_crop_corners(source)
+        corners_full = preview_points.full_frame_crop_corners(source)
         self._crop_default_corners_full = corners_full.copy()
         self._crop_default_corners_base_id = base_id
         self._preview._before.set_crop_rect(
-            self._corners_to_preview_pts(corners_full, source)
+            preview_points.corners_to_preview_pts(corners_full, source)
         )
         self._preview._before.set_crop_ready(True)
 
@@ -1972,11 +1902,11 @@ class MainWindow(QMainWindow):
             self._crop_detection_in_progress = False
             return
         if corners_full is None:
-            corners_full = self._full_frame_crop_corners(base_reference)
+            corners_full = preview_points.full_frame_crop_corners(base_reference)
         self._crop_default_corners_full = np.asarray(corners_full, dtype=np.float32).copy()
         self._crop_default_corners_base_id = base_id
         self._preview._before.set_crop_rect(
-            self._corners_to_preview_pts(self._crop_default_corners_full, base_reference)
+            preview_points.corners_to_preview_pts(self._crop_default_corners_full, base_reference)
         )
         self._crop_detection_in_progress = False
 
@@ -1985,10 +1915,10 @@ class MainWindow(QMainWindow):
         base_id = self._crop_detection_base_id
         self._logger.warning("crop detection failed: %s", message)
         if base_reference is not None and self._base is base_reference and id(self._base) == base_id:
-            self._crop_default_corners_full = self._full_frame_crop_corners(base_reference)
+            self._crop_default_corners_full = preview_points.full_frame_crop_corners(base_reference)
             self._crop_default_corners_base_id = base_id
             self._preview._before.set_crop_rect(
-                self._corners_to_preview_pts(self._crop_default_corners_full, base_reference)
+                preview_points.corners_to_preview_pts(self._crop_default_corners_full, base_reference)
             )
         self._crop_detection_in_progress = False
 
@@ -2005,12 +1935,12 @@ class MainWindow(QMainWindow):
         if len(crop_pts_preview) != 4 or len(persp_pts_preview) != 4:
             return
         try:
-            crop_corners_full = self._preview_pts_to_corners(crop_pts_preview, source)
+            crop_corners_full = preview_points.preview_pts_to_corners(crop_pts_preview, source)
             cropped = pipeline.run_crop_rect(source, crop_corners_full)
             if all(not detached for detached in persp_detached):
                 result = cropped
             else:
-                persp_corners_full = self._preview_pts_to_corners(
+                persp_corners_full = preview_points.preview_pts_to_corners(
                     persp_pts_preview, source
                 )
                 x_min = float(crop_corners_full[:, 0].min())
@@ -2038,12 +1968,12 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            crop_corners_full = self._preview_pts_to_corners(crop_pts_preview, source_snapshot)
+            crop_corners_full = preview_points.preview_pts_to_corners(crop_pts_preview, source_snapshot)
             cropped = pipeline.run_crop_rect(source_snapshot, crop_corners_full)
             if all(not detached for detached in persp_detached):
                 final = cropped
             else:
-                persp_corners_full = self._preview_pts_to_corners(
+                persp_corners_full = preview_points.preview_pts_to_corners(
                     persp_pts_preview, source_snapshot
                 )
                 x_min = float(crop_corners_full[:, 0].min())

@@ -92,7 +92,15 @@ class TestUndoRedo:
         w._current_path = "/tmp/a.jpg"
         w._base = np.full((10, 10, 3), 5, dtype=np.uint8)
         w._per_file = {}
+        _panel = type("Panel", (), {
+            "setMinimumSize": lambda self, *a: None,
+            "setMaximumSize": lambda self, *a: None,
+            "setSizePolicy": lambda self, *a: None,
+            "setFixedSize": lambda self, *a: None,
+        })()
         w._preview = type("P", (), {
+            "_before": _panel,
+            "_after": _panel,
             "get_autofix_applied": lambda self: None,
             "set_autofix_applied": lambda self, m: None,
             "set_before": lambda self, img: None,
@@ -208,7 +216,15 @@ class TestCommitPendingPerspective:
         w._perspective_corners = np.array([[0,0],[9,0],[9,9],[0,9]], dtype=np.float32)
         w._perspective_cached_result = None
         w._persp_drag_applied = drag_applied
+        _panel = type("Panel", (), {
+            "setMinimumSize": lambda self, *a: None,
+            "setMaximumSize": lambda self, *a: None,
+            "setSizePolicy": lambda self, *a: None,
+            "setFixedSize": lambda self, *a: None,
+        })()
         w._preview = type("P", (), {
+            "_before": _panel,
+            "_after": _panel,
             "disable_perspective_edit": lambda self: None,
         })()
         w._unfreeze_preview_panels = lambda: None
