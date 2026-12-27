@@ -18,218 +18,34 @@ from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
 from gui.settings_tests_page import build_tests_page
 
-# Константи для layout
-WINDOW_MIN_WIDTH = 1100
-WINDOW_MIN_HEIGHT = 700
-LAYOUT_SPACING = 16
-GROUPBOX_STYLE = (
-    "QGroupBox { font-weight:bold; border:1px solid #BBBBBB; border-radius:4px; "
-    "margin-top:8px; padding-top:14px; background:#FAFAFA; }"
-    "QGroupBox::title { subcontrol-origin:margin; left:10px; padding:0 4px; }"
+from gui.settings_constants import (
+    WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT, LAYOUT_SPACING,
+    GROUPBOX_STYLE, SIDEBAR_WIDTH, SPINBOX_MIN_WIDTH,
+    SHADOW_MIN, SHADOW_MAX, SHADOW_STEP,
+    SHADOW_DECIMALS, SHARPEN_MIN, SHARPEN_MAX,
+    SHARPEN_STEP, SHARPEN_DECIMALS, HDR_MIN,
+    HDR_MAX, HDR_STEP, HDR_DECIMALS,
+    SHADOW_DETECT_THRESHOLD_MIN, SHADOW_DETECT_THRESHOLD_MAX, SHADOW_DETECT_THRESHOLD_STEP,
+    SHADOW_DETECT_RATIO_MIN, SHADOW_DETECT_RATIO_MAX, SHADOW_DETECT_RATIO_STEP,
+    SHADOW_DETECT_RATIO_DECIMALS, SHADOW_COARSE_BLEND_MIN, SHADOW_COARSE_BLEND_MAX,
+    SHADOW_COARSE_BLEND_STEP, SHADOW_COARSE_BLEND_DECIMALS, BW_STD_MIN,
+    BW_STD_MAX, BW_STD_STEP, BW_STD_DECIMALS,
+    EDGE_RATIO_MIN, EDGE_RATIO_MAX, EDGE_RATIO_STEP,
+    EDGE_RATIO_DECIMALS, LINE_COUNT_MIN, LINE_COUNT_MAX,
+    AUTOSHARP_THRESH_MIN, AUTOSHARP_THRESH_MAX, AUTOSHARP_THRESH_STEP,
+    AUTOSHARP_THRESH_DECIMALS, AUTOSHARP_MAX_MIN, AUTOSHARP_MAX_MAX,
+    AUTOSHARP_MAX_STEP, AUTOSHARP_MAX_DECIMALS, PCT_LOW_MIN,
+    PCT_LOW_MAX, PCT_LOW_STEP, PCT_LOW_DECIMALS,
+    PCT_HIGH_MIN, PCT_HIGH_MAX, PCT_HIGH_STEP,
+    PCT_HIGH_DECIMALS, AUTOFIX_CONTRAST_MIN, AUTOFIX_CONTRAST_MAX,
+    AUTOFIX_CONTRAST_STEP, AUTOFIX_CONTRAST_DECIMALS, QUALITY_MIN,
+    QUALITY_MAX, BROWSE_BUTTON_WIDTH, UNIVERSAL_BRIGHTNESS_MIN,
+    UNIVERSAL_BRIGHTNESS_MAX, UNIVERSAL_BRIGHTNESS_STEP, UNIVERSAL_BRIGHTNESS_DECIMALS,
+    UNIVERSAL_CONTRAST_MIN, UNIVERSAL_CONTRAST_MAX, UNIVERSAL_CONTRAST_STEP,
+    UNIVERSAL_CONTRAST_DECIMALS, PRESETS, PIPELINE_STEPS_FIXED_ORDER,
+    SECTIONS,
 )
-SIDEBAR_WIDTH = 200
-SPINBOX_MIN_WIDTH = 100
-
-# Константи для Shadow Highlight
-SHADOW_MIN = 0.0
-SHADOW_MAX = 2.0
-SHADOW_STEP = 0.1
-SHADOW_DECIMALS = 2
-
-# Константи для Sharpen
-SHARPEN_MIN = 0.0
-SHARPEN_MAX = 1.0
-SHARPEN_STEP = 0.05
-SHARPEN_DECIMALS = 2
-
-# Константи для HDR
-HDR_MIN = 0.0
-HDR_MAX = 1.0
-HDR_STEP = 0.05
-HDR_DECIMALS = 2
-
-# Константи для Shadow Remove
-SHADOW_DETECT_THRESHOLD_MIN = 20.0
-SHADOW_DETECT_THRESHOLD_MAX = 200.0
-SHADOW_DETECT_THRESHOLD_STEP = 5.0
-
-SHADOW_DETECT_RATIO_MIN = 0.05
-SHADOW_DETECT_RATIO_MAX = 0.80
-SHADOW_DETECT_RATIO_STEP = 0.05
-SHADOW_DETECT_RATIO_DECIMALS = 2
-
-SHADOW_COARSE_BLEND_MIN = 0.0
-SHADOW_COARSE_BLEND_MAX = 1.0
-SHADOW_COARSE_BLEND_STEP = 0.1
-SHADOW_COARSE_BLEND_DECIMALS = 1
-
-# Константи для класифікації
-BW_STD_MIN = 1.0
-BW_STD_MAX = 100.0
-BW_STD_STEP = 1.0
-BW_STD_DECIMALS = 1
-
-EDGE_RATIO_MIN = 0.001
-EDGE_RATIO_MAX = 0.5
-EDGE_RATIO_STEP = 0.01
-EDGE_RATIO_DECIMALS = 3
-
-LINE_COUNT_MIN = 0
-LINE_COUNT_MAX = 50
-
-# Константи для авто-різкості
-AUTOSHARP_THRESH_MIN = 1.0
-AUTOSHARP_THRESH_MAX = 500.0
-AUTOSHARP_THRESH_STEP = 5.0
-AUTOSHARP_THRESH_DECIMALS = 1
-
-AUTOSHARP_MAX_MIN = 0.1
-AUTOSHARP_MAX_MAX = 1.0
-AUTOSHARP_MAX_STEP = 0.05
-AUTOSHARP_MAX_DECIMALS = 2
-
-# Константи для процентилів
-PCT_LOW_MIN = 0.0
-PCT_LOW_MAX = 25.0
-PCT_LOW_STEP = 1.0
-PCT_LOW_DECIMALS = 1
-
-PCT_HIGH_MIN = 75.0
-PCT_HIGH_MAX = 100.0
-PCT_HIGH_STEP = 1.0
-PCT_HIGH_DECIMALS = 1
-
-# Константи для Auto Fix контрасту
-AUTOFIX_CONTRAST_MIN = 0.0
-AUTOFIX_CONTRAST_MAX = 1.0
-AUTOFIX_CONTRAST_STEP = 0.05
-AUTOFIX_CONTRAST_DECIMALS = 2
-
-# Константи для якості JPG
-QUALITY_MIN = 50
-QUALITY_MAX = 100
-
-# Константи для кнопок
-BROWSE_BUTTON_WIDTH = 32
-
-# Константи для "Універсальної" кнопки
-UNIVERSAL_BRIGHTNESS_MIN = -1.0
-UNIVERSAL_BRIGHTNESS_MAX = 1.0
-UNIVERSAL_BRIGHTNESS_STEP = 0.05
-UNIVERSAL_BRIGHTNESS_DECIMALS = 2
-UNIVERSAL_CONTRAST_MIN = -1.0
-UNIVERSAL_CONTRAST_MAX = 1.0
-UNIVERSAL_CONTRAST_STEP = 0.05
-UNIVERSAL_CONTRAST_DECIMALS = 2
-
-# === Пресети стратегій ===
-PRESETS = {
-    "doc_bw": {
-        "label": "Документ (чб)",
-        "steps": ["shadow_remove", "perspective", "brightness", "contrast", "sharpen", "grayscale", "white_background"],
-    },
-    "doc_color": {
-        "label": "Документ (кольоровий)",
-        "steps": ["shadow_remove", "perspective", "brightness", "contrast", "sharpen", "white_background"],
-    },
-    "photo": {
-        "label": "Фото",
-        "steps": ["perspective", "hdr", "sharpen"],
-    },
-    "geometry": {
-        "label": "Тільки геометрія",
-        "steps": ["perspective"],
-    },
-    "custom": {
-        "label": "Власний",
-        "steps": None,
-    },
-}
-
-# Фіксований порядок кроків обробки
-PIPELINE_STEPS_FIXED_ORDER = [
-    ("perspective",      "Авто-перспектива"),
-    ("shadow_remove",    "Видалення тіней"),
-    ("color_cast",       "Нейтралізація відтінку"),
-    ("brightness",       "Авто-яскравість"),
-    ("contrast",         "Авто-контраст"),
-    ("hdr",              "HDR"),
-    ("sharpen",          "Різкість"),
-    ("grayscale",        "Grayscale / бінаризація"),
-    ("white_background", "Білий фон"),
-]
-
-# === Список розділів ===
-SECTIONS = [
-    ("autofix",      "Auto Fix"),
-    ("shadowremove", "Видалення тіней"),
-    ("universal",    "Універсальна кнопка"),
-    ("classify",     "Класифікація"),
-    ("sharpen",      "Авто-різкість"),
-    ("brightcontr",  "Яскравість/контраст"),
-    ("strategy",     "Стратегія обробки"),
-    ("format",       "Формат/Збереження"),
-    ("printer",      "Принтер/Режим"),
-    ("appearance",   "Вигляд"),
-    ("tests",        "Тести"),
-]
-
-
-class StrategyPresetWidget(QWidget):
-    """Віджет вибору пресета стратегії обробки."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        self._combo = QComboBox()
-        for key, preset in PRESETS.items():
-            self._combo.addItem(preset["label"], key)
-        layout.addWidget(self._combo)
-
-        self._list = QListWidget()
-        self._list.setMaximumHeight(200)
-        self._checkboxes = []
-        for key, label in PIPELINE_STEPS_FIXED_ORDER:
-            item = QListWidgetItem()
-            cb = QCheckBox(label)
-            cb.setChecked(True)
-            item.setSizeHint(cb.sizeHint())
-            self._list.addItem(item)
-            self._list.setItemWidget(item, cb)
-            self._checkboxes.append((key, cb))
-        layout.addWidget(self._list)
-
-        self._combo.currentIndexChanged.connect(self._on_preset_changed)
-        self._on_preset_changed(0)
-
-    def _on_preset_changed(self, index):
-        key = self._combo.currentData()
-        self._list.setVisible(key == "custom")
-
-    def get_preset(self) -> str:
-        return self._combo.currentData()
-
-    def get_enabled_steps(self) -> list[str]:
-        key = self._combo.currentData()
-        if key != "custom":
-            steps = PRESETS.get(key, {}).get("steps", [])
-            return steps if steps else []
-        enabled = []
-        for step_key, cb in self._checkboxes:
-            if cb.isChecked():
-                enabled.append(step_key)
-        return enabled
-
-    def set_state(self, preset: str, enabled: list[str] | None = None):
-        idx = self._combo.findData(preset)
-        if idx >= 0:
-            self._combo.setCurrentIndex(idx)
-        if preset == "custom" and enabled is not None:
-            for step_key, cb in self._checkboxes:
-                cb.setChecked(step_key in enabled)
-        self._on_preset_changed(self._combo.currentIndex())
+from gui.strategy_preset_widget import StrategyPresetWidget
 
 
 def _make_scroll_page(widget: QWidget) -> QWidget:
