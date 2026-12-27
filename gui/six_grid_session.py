@@ -10,6 +10,7 @@
 from typing import Optional
 
 import numpy as np
+from PyQt6 import sip
 from PyQt6.QtCore import QThread, QObject, pyqtSignal
 from PyQt6.QtWidgets import QApplication
 
@@ -58,6 +59,11 @@ class SixGridComputeWorker(QObject):
                     self.variant_error.emit(self._generation, key, str(exc))
         finally:
             self.finished.emit()
+            # Самознищення разом із потоком: deleteLater у власному потоці
+            # обробляється при його завершенні. Без цього C++-об'єкт воркера
+            # витікає на кожен відкритий файл (у потоці, що вже помер,
+            # відложені видалення не обробляються).
+            self.deleteLater()
 
 
 class _SixGridBridge(QObject):
@@ -113,21 +119,27 @@ def setup(window):
 
 
 def _stop_thread(window):
-    """Скасовує фоновий рахунок і прибирає потік (патерн _cleanup_single_thread)."""
+    """Скасовує фоновий рахунок і прибирає потік (патерн _cleanup_single_thread).
+
+    Посилання очищаються одразу. Потік міг уже завершитись сам: тоді
+    deleteLater видалив його C++-об'єкт, а Python-обгортка лишилась —
+    sip.isdeleted страхує від звертання до мертвої обгортки
+    (RuntimeError: wrapped C/C++ object ... has been deleted).
+    """
     worker = window._six_grid_worker
     thread = window._six_grid_thread
-    if worker is not None:
+    window._six_grid_worker = None
+    window._six_grid_thread = None
+    if worker is not None and not sip.isdeleted(worker):
         worker.cancel()
-    if thread is not None:
+    if thread is not None and not sip.isdeleted(thread):
         if thread.isRunning():
             thread.quit()
             if not thread.wait(2000):
                 window._logger.warning("сітка: потік не встиг завершитись за 2с")
         thread.deleteLater()
-    if worker is not None:
+    if worker is not None and not sip.isdeleted(worker):
         worker.deleteLater()
-    window._six_grid_worker = None
-    window._six_grid_thread = None
 
 
 def start_for_file(window, img: np.ndarray):

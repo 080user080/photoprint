@@ -11,7 +11,7 @@ from typing import Optional
 
 import cv2
 import numpy as np
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import QGridLayout, QLabel, QSizePolicy, QWidget
 
@@ -60,6 +60,14 @@ class _Tile(QLabel):
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_image()
+
+    def sizeHint(self):
+        """Однаковий для всіх тайлів.
+
+        Типовий sizeHint QLabel слідує за pixmap — заповнений тайл ставав
+        вищим за порожній, і рядки сітки залишались нерівними навіть після
+        повного заповнення."""
+        return QSize(self.minimumWidth(), self.minimumHeight())
 
     def _apply_style(self, hover: bool):
         border = _STYLE_BORDER_HOVER if hover else _STYLE_BORDER_NORMAL
@@ -115,6 +123,12 @@ class SixGridWidget(QWidget):
         super().__init__(parent)
         layout = QGridLayout(self)
         layout.setSpacing(GRID_SPACING)
+        # Рівномірний поділ: кожен рядок і стовпець отримує свою частку
+        # простору незалежно від того, чи вже заповнений тайл.
+        for row in range(3):
+            layout.setRowStretch(row, 1)
+        for col in range(2):
+            layout.setColumnStretch(col, 1)
         self._tiles = {}
         for key, (row, col) in GRID_POSITIONS.items():
             tile = _Tile(key)

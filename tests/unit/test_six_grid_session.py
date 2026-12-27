@@ -4,12 +4,14 @@
 """
 
 import os
+import time
 
 import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication
 
 from gui import six_grid_session as ses
@@ -86,6 +88,14 @@ def test_worker_partial_error_does_not_stop_others(qapp, monkeypatch):
 class _FakeGrid:
     def __init__(self):
         self.filled = []
+        self.original = None
+
+    def reset_all(self):
+        self.filled = []
+        self.original = None
+
+    def set_original(self, image):
+        self.original = image.shape
 
     def set_variant(self, key, image):
         self.filled.append(key)
@@ -226,3 +236,57 @@ def test_select_without_orig_does_nothing(qapp):
     ses.on_variant_selected(window, "sharpen")
     assert window.committed == []
     assert window.background_ran == []
+
+
+# ---------------------------------------------------------------- життєвий цикл потоку
+
+def _pump_until(qapp, predicate, timeout=5.0):
+    """Крутить обробку подій, доки predicate нестане істиною (або тайм-аут)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.005)
+        if predicate():
+            return True
+    return False
+
+
+class _FakeWindowThread:
+    """Мінімум стану вікна для start_for_file з реальним QThread."""
+
+    def __init__(self):
+        self._settings = {}
+        self._six_grid_generation = 0
+        self._six_grid = _FakeGrid()
+        self._logger = _FakeLogger()
+        self._six_grid_bridge = ses._SixGridBridge(self)
+        self._view_stack = _FakeStack()
+        self._btn_back_grid = _FakeButton()
+        self._six_grid_thread = None
+        self._six_grid_worker = None
+
+
+def test_next_file_after_thread_finished_no_crash(qapp):
+    """Регресія (скарга користувача): потік завершився сам, deleteLater видалив
+    його C++-об'єкт — відкриття наступного файлу не повинно падати з
+    RuntimeError: wrapped C/C++ object of type QThread has been deleted."""
+    window = _FakeWindowThread()
+    ses.start_for_file(window, _img())
+    thread = window._six_grid_thread
+    assert _pump_until(qapp, lambda: sip.isdeleted(thread))
+
+    # Імітуємо відкриття наступного файлу — всередині _stop_thread раніше падало
+    ses.start_for_file(window, _img())
+    assert window._six_grid_thread is not None
+    assert not sip.isdeleted(window._six_grid_thread)
+    ses._stop_thread(window)
+    assert window._six_grid_thread is None
+
+
+def test_worker_deleted_with_thread(qapp):
+    """Воркер сам зникає разом із потоком — без витоку C++-об'єкта на кожен файл."""
+    window = _FakeWindowThread()
+    ses.start_for_file(window, _img())
+    worker = window._six_grid_worker
+    assert _pump_until(qapp, lambda: sip.isdeleted(worker))
+    ses._stop_thread(window)
