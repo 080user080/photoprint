@@ -1052,7 +1052,7 @@ class MainWindow(QMainWindow):
         self._clear_edit_mode()
         self._preview.disable_perspective_edit()
         self._unfreeze_preview_panels()
-        self._preview.set_before(image_utils.make_preview(new_base))
+        self._preview.set_before(image_utils.make_preview(self._orig if self._orig is not None else new_base))  # «ДО» = завжди оригінал файлу, а не проміжний стан відкату
         self._preview.set_after(image_utils.make_preview(new_base))
         # TODO1.1: відновлюємо індикатор Auto Fix із знімку (якщо збережено)
         self._preview.set_autofix_applied(state.get("autofix_applied"))

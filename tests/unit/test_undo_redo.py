@@ -106,6 +106,7 @@ class TestUndoRedo:
         w._perspective_corners = None
         w._perspective_cached_result = None
         w._pending_deskew_result = None
+        w._orig = None
         w._has_running_threads = lambda: False
         w._restore_file_settings = lambda path: None
         w._unfreeze_preview_panels = lambda: None
@@ -170,6 +171,29 @@ class TestUndoRedo:
         w._do_redo()
 
         assert applied[-1] == "auto_fix"
+
+    def test_undo_keeps_before_panel_as_original(self):
+        """
+        Панель «ДО» під час undo/redo має лишатись ОРИГІНАЛОМ файлу,
+        а не відкатаним проміжним станом.
+
+        Регресія: завантаження → авто-Auto Fix (крок 1) → дія зі слайдера
+        (крок 2) → один «Назад» → «ДО» показував оброблене зображення.
+        """
+        w = self._setup()
+        w._orig = np.full((10, 10, 3), 1, dtype=np.uint8)
+        before_calls = []
+        w._preview.set_before = lambda img: before_calls.append(int(img[0, 0, 0]))
+
+        # стан «2» потрапляє в undo, поточний — «3»
+        w._base = np.full((10, 10, 3), 2, dtype=np.uint8)
+        w._push_undo_snapshot()
+        w._base = np.full((10, 10, 3), 3, dtype=np.uint8)
+
+        w._do_undo()
+
+        assert w._base[0, 0, 0] == 2      # стан відкатано
+        assert before_calls[-1] == 1      # «ДО» = оригінал, а не відкатаний стан (2)
 
 
 # ---------------------------------------------------------------------------
