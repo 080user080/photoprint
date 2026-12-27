@@ -41,6 +41,8 @@ HDR_DEFAULT = 0.0
 class _SliderRow(QWidget):
     changed = pyqtSignal(float)
     auto_clicked = pyqtSignal()
+    pressed = pyqtSignal()
+    released = pyqtSignal()
 
     def __init__(self, label: str, min_val: float, max_val: float, default: float, show_auto: bool = False, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -61,6 +63,8 @@ class _SliderRow(QWidget):
         self._slider.setRange(int(min_val * self._scale), int(max_val * self._scale))
         self._slider.setValue(int(default * self._scale))
         self._slider.valueChanged.connect(self._on_change)
+        self._slider.sliderPressed.connect(self.pressed.emit)
+        self._slider.sliderReleased.connect(self.released.emit)
 
         self._val_lbl = QLabel(f"{default:.2f}")
         self._val_lbl.setFixedWidth(VALUE_LABEL_WIDTH)
@@ -103,6 +107,9 @@ class _SliderRow(QWidget):
 
 class ControlsPanel(QWidget):
     changed = pyqtSignal(dict)
+    slider_pressed = pyqtSignal()
+    slider_released = pyqtSignal()
+    grayscale_toggled = pyqtSignal(bool)
     auto_brightness_clicked   = pyqtSignal()
     auto_contrast_clicked     = pyqtSignal()
     auto_sharpen_clicked      = pyqtSignal()
@@ -136,12 +143,16 @@ class ControlsPanel(QWidget):
         self._shadow_highlight = _SliderRow("Тіні", SHADOW_HIGHLIGHT_MIN, SHADOW_HIGHLIGHT_MAX, SHADOW_HIGHLIGHT_DEFAULT)
         self._shadow_highlight.setObjectName("slider_shadow_highlight")
         self._shadow_highlight.changed.connect(self._emit)
+        self._shadow_highlight.pressed.connect(self.slider_pressed.emit)
+        self._shadow_highlight.released.connect(self.slider_released.emit)
         row1.addWidget(self._shadow_highlight)
 
         # Яскравість
         self._brightness = _SliderRow("Яскравість", BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_DEFAULT, show_auto=True)
         self._brightness.setObjectName("slider_brightness")
         self._brightness.changed.connect(self._emit)
+        self._brightness.pressed.connect(self.slider_pressed.emit)
+        self._brightness.released.connect(self.slider_released.emit)
         self._brightness.auto_clicked.connect(self.auto_brightness_clicked)
         row1.addWidget(self._brightness)
 
@@ -160,6 +171,8 @@ class ControlsPanel(QWidget):
         self._sharpen = _SliderRow("Різкість", SHARPEN_MIN, SHARPEN_MAX, SHARPEN_DEFAULT, show_auto=True)
         self._sharpen.setObjectName("slider_sharpen")
         self._sharpen.changed.connect(self._emit)
+        self._sharpen.pressed.connect(self.slider_pressed.emit)
+        self._sharpen.released.connect(self.slider_released.emit)
         self._sharpen.auto_clicked.connect(self.auto_sharpen_clicked)
         row2.addWidget(self._sharpen)
 
@@ -167,6 +180,8 @@ class ControlsPanel(QWidget):
         self._hdr = _SliderRow("HDR", HDR_MIN, HDR_MAX, HDR_DEFAULT)
         self._hdr.setObjectName("slider_hdr")
         self._hdr.changed.connect(self._emit)
+        self._hdr.pressed.connect(self.slider_pressed.emit)
+        self._hdr.released.connect(self.slider_released.emit)
         row2.addWidget(self._hdr)
 
         # Ряд під слайдерами: Ч/Б та перспектива
@@ -176,7 +191,7 @@ class ControlsPanel(QWidget):
         self._cb_bw = QCheckBox("Чорно-білий")
         self._cb_bw.setObjectName("chk_grayscale")
         self._cb_bw.setStyleSheet("color:#111111; font-size:13px;")
-        self._cb_bw.toggled.connect(self._emit)
+        self._cb_bw.toggled.connect(self._on_grayscale_toggled)
         misc_row.addWidget(self._cb_bw)
 
         btn_pa = QPushButton("Авто-перспектива")
@@ -215,6 +230,10 @@ class ControlsPanel(QWidget):
     def _emit(self, *_) -> None:
         self.changed.emit(self.values())
 
+    def _on_grayscale_toggled(self, checked: bool) -> None:
+        self.grayscale_toggled.emit(checked)
+        self._emit()
+
     def values(self) -> Dict[str, Any]:
         return {
             "shadow_highlight": self._shadow_highlight.value(),
@@ -228,7 +247,9 @@ class ControlsPanel(QWidget):
     def reset_all(self) -> None:
         for w in (self._shadow_highlight, self._brightness, self._contrast, self._sharpen, self._hdr):
             w.reset()
+        self._cb_bw.blockSignals(True)
         self._cb_bw.setChecked(False)
+        self._cb_bw.blockSignals(False)
         # Emit сигнал для скидання базового зображення
         self.reset_all_clicked.emit()
         # Emit сигнал для оновлення прев'ю

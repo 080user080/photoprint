@@ -58,7 +58,6 @@ def _make_window():
 
 class TestFullFrameCropCorners:
     def test_returns_exact_frame_bounds(self):
-        w = _make_window()
         img = np.zeros((50, 40, 3), dtype=np.uint8)
         corners = preview_points.full_frame_crop_corners(img)
         assert corners.shape == (4, 2)
@@ -72,7 +71,6 @@ class TestFullFrameCropCorners:
         np.testing.assert_array_equal(corners, expected)
 
     def test_returns_exact_frame_bounds_small(self):
-        w = _make_window()
         img = np.zeros((1, 1, 3), dtype=np.uint8)
         corners = preview_points.full_frame_crop_corners(img)
         expected = np.array([
@@ -84,7 +82,6 @@ class TestFullFrameCropCorners:
         np.testing.assert_array_equal(corners, expected)
 
     def test_returns_exact_frame_bounds_wide(self):
-        w = _make_window()
         img = np.zeros((10, 100, 3), dtype=np.uint8)
         corners = preview_points.full_frame_crop_corners(img)
         expected = np.array([

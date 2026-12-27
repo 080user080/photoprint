@@ -5,7 +5,7 @@
 сторінок, а не місцем накопичення їхньої побудови.
 """
 
-from typing import Callable
+from collections.abc import Callable
 
 from PyQt6.QtWidgets import (
     QCheckBox, QFormLayout, QGroupBox, QHBoxLayout,

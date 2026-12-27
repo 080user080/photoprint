@@ -376,11 +376,20 @@ class SettingsWindow(QWidget):
         self._combo_contrast_mode.addItem("S-подібна крива", "s_curve")
         self._combo_contrast_mode.addItem("Локальний адаптивний", "adaptive")
 
+        self._spin_history_steps = QSpinBox()
+        self._spin_history_steps.setRange(1, 20)
+        self._spin_history_steps.setToolTip(
+            "Скільки кроків «Назад» / «Вперед» памʼятає програма для кожного файлу\n"
+            "у межах відкритого застосунку."
+        )
+        _set_spinbox_minw(self._spin_history_steps)
+
         form.addRow("Метод контрасту:", self._combo_contrast_mode)
         form.addRow("Контраст Auto Fix (0–1):", self._spin_autofix_contrast)
         form.addRow("Висвітлення тіней (0–2):", self._spin_shadow)
         form.addRow("Сила різкості (0–1):", self._spin_sharpen)
         form.addRow("Сила HDR (0–1):",      self._spin_hdr)
+        form.addRow("Кроків історії «Назад»:", self._spin_history_steps)
 
         return box
 
@@ -951,6 +960,7 @@ class SettingsWindow(QWidget):
         self._spin_shadow.setValue(s.get("shadow_highlight_strength", 0.0))
         self._spin_sharpen.setValue(s.get("sharpen_strength", 0.4))
         self._spin_hdr.setValue(s.get("hdr_strength", 0.5))
+        self._spin_history_steps.setValue(int(s.get("history_max_steps", 5)))
 
         # Параметри видалення тіней
         self._cb_shadow_remove.setChecked(s.get("shadow_remove_enabled", True))
@@ -1114,6 +1124,7 @@ class SettingsWindow(QWidget):
             "default_mode":      "auto" if self._cb_default_auto.isChecked() else "manual",
             "minimize_to_tray":  self._cb_minimize_to_tray.isChecked(),
             "worker_threads": self._spin_worker_threads.value(),
+            "history_max_steps": int(self._spin_history_steps.value()),
             "background_color": self._color_hex.text().strip() or "#E8E8E8",
             "preview_bg_color": self._preview_bg_hex.text().strip() or "#E8E8E8",
             "preview_text_color": self._preview_text_hex.text().strip() or "#333333",

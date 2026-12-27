@@ -58,6 +58,7 @@ DEFAULT_PARTIAL_PERSPECTIVE = False  # PRIO 2: часткова перспект
 DEFAULT_MINIMIZE_TO_TRAY = False      # PRIO 9: трей-режим
 DEFAULT_AUTOFIX_CONTRAST = 0.15
 DEFAULT_CONTRAST_MODE = "linear"   # "linear", "percentile", "s_curve", "adaptive"
+DEFAULT_HISTORY_MAX_STEPS = 5      # кроків «Назад» на файл у межах сеансу
 
 # Константи для тестових зображень
 DEFAULT_TEST_IMAGES_ENABLED = False
@@ -187,6 +188,7 @@ def load(path=None) -> dict:
             "processing", "worker_threads",
             fallback=DEFAULT_WORKER_THREADS
         ),
+        "history_max_steps": cfg.getint("processing", "history_max_steps", fallback=DEFAULT_HISTORY_MAX_STEPS),
         # Пресети стратегій
         "pipeline_preset":        cfg.get("processing", "pipeline_preset",        fallback=DEFAULT_PIPELINE_PRESET),
         "pipeline_steps_enabled": cfg.get("processing", "pipeline_steps_enabled", fallback=DEFAULT_PIPELINE_STEPS_ENABLED),
@@ -262,6 +264,9 @@ def save(settings: dict, path=None):
     cfg["general"]["minimize_to_tray"] = str(settings.get("minimize_to_tray", DEFAULT_MINIMIZE_TO_TRAY)).lower()
     cfg["processing"]["worker_threads"] = str(
         settings.get("worker_threads", DEFAULT_WORKER_THREADS)
+    )
+    cfg["processing"]["history_max_steps"] = str(
+        settings.get("history_max_steps", DEFAULT_HISTORY_MAX_STEPS)
     )
     cfg["processing"]["pipeline_preset"]        = settings.get("pipeline_preset",        DEFAULT_PIPELINE_PRESET)
     cfg["processing"]["pipeline_steps_enabled"] = settings.get("pipeline_steps_enabled", DEFAULT_PIPELINE_STEPS_ENABLED)

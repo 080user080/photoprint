@@ -286,3 +286,24 @@ class TestDoPerspManualUsesSharedValidation:
 
         # Нова логіка — виклик спільного методу
         assert "validate_corners_in_bounds(corners, self._base_for_perspective)" in source
+
+
+class TestScaleCornersBetweenSpaces:
+    """Точки перспективи проектуються на «ДО» (оригінал) пропорційно."""
+
+    def test_scales_between_different_shapes(self):
+        corners = _corners([[0, 0], [100, 0], [100, 50], [0, 50]])
+        scaled = preview_points.scale_corners_between_spaces(
+            corners, (100, 200, 3), (50, 100, 3)
+        )
+        np.testing.assert_allclose(
+            scaled, [[0, 0], [50, 0], [50, 25], [0, 25]]
+        )
+
+    def test_same_shape_returns_equal_copy(self):
+        corners = _corners([[1, 2], [3, 4]])
+        scaled = preview_points.scale_corners_between_spaces(
+            corners, (10, 10, 3), (10, 10, 3)
+        )
+        np.testing.assert_allclose(scaled, corners)
+        assert scaled is not corners

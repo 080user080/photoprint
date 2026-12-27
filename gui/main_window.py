@@ -37,7 +37,7 @@ from gui.preview         import PreviewPanel
 from gui.edit_state      import EditMode, EditSession
 from gui.queue_view      import QueueView
 from gui.controls        import ControlsPanel
-from gui                 import preview_points
+from gui                 import preview_points, perspective_session
 from gui.settings_window import SettingsWindow
 from batch.batch_processor import BatchProcessor
 from processing import pipeline
@@ -69,9 +69,6 @@ DROP_SETUP_DELAY_MS = 300
 # Константи для режимів
 MODE_AUTO_ID = 0
 MODE_MANUAL_ID = 1
-
-# Константи для Undo/Redo (TODO1.1)
-UNDO_MAX_STEPS = 2
 
 # Константа для стилю статус-бару (щоб уникнути дублювання CSS)
 _STATUS_BAR_STYLE = (
@@ -205,6 +202,9 @@ class MainWindow(QMainWindow):
         self._drop_filter: Optional[DropEventFilter] = None
         self._current_path: Optional[str] = None  # поточний файл у ручному/перегляді
         self._per_file: Dict[str, Dict[str, Any]] = {}  # збережені налаштування слайдерів по файлу
+        self._per_file_state: Dict[str, Dict[str, Any]] = {}  # _base/_processed файлу в межах сеансу
+        self._pending_duplicate_message: Optional[str] = None
+        self._slider_drag_snapshot: Optional[dict] = None  # стан перед перетягуванням повзунка
         # TODO2 крок 3: кеш дефолтної рамки кадрування (прив'язаний до id(self._base))
         self._crop_default_corners_full: Optional[np.ndarray] = None
         self._crop_default_corners_base_id: Optional[int] = None
@@ -524,6 +524,7 @@ class MainWindow(QMainWindow):
         # QueueView.files_dropped — резервний (якщо Qt DnD раптом спрацює)
         self._queue.files_dropped.connect(self._on_win_drop)
         self._queue.selection_changed.connect(self._on_queue_selection)
+        self._queue.duplicate_file_attempted.connect(self._on_duplicate_file_attempted)
 
         btn_add    = QPushButton("Додати файли…")
         btn_add.setObjectName("btn_add_files")
@@ -699,6 +700,9 @@ class MainWindow(QMainWindow):
         # Слайдери в два ряди
         self._controls = ControlsPanel()
         self._controls.changed.connect(self._on_controls_changed)
+        self._controls.slider_pressed.connect(self._on_slider_pressed)
+        self._controls.slider_released.connect(self._on_slider_released)
+        self._controls.grayscale_toggled.connect(self._on_grayscale_toggled)
         self._controls.auto_brightness_clicked.connect(self._do_auto_brightness)
         self._controls.auto_contrast_clicked.connect(self._do_auto_contrast)
         self._controls.auto_sharpen_clicked.connect(self._do_auto_sharpen)
@@ -869,10 +873,15 @@ class MainWindow(QMainWindow):
         """Завдання 2.5: синхронізує _processor з _queue."""
         self._processor.set_files(self._queue.get_all_paths())
 
+    def _on_duplicate_file_attempted(self, path: str):
+        """Файл уже в черзі: повідомляємо користувачу одразу після спроби."""
+        self._pending_duplicate_message = f"Файл вже відкрито: {os.path.basename(path)}"
+
     def _on_files_added(self, paths: list[str]):
         """Спільний обробник після додавання файлів будь-яким способом."""
         supported = file_utils.filter_supported(paths)
         if not supported:
+            self._pending_duplicate_message = None
             self._set_status("Жоден з файлів не підтримується")
             return
         was_empty = self._processor.total == 0
@@ -884,6 +893,9 @@ class MainWindow(QMainWindow):
         # Автоматично відкриваємо перший файл якщо черга була порожня
         if was_empty and supported:
             self._on_queue_selection(supported[0])
+        if self._pending_duplicate_message:
+            self._set_status(self._pending_duplicate_message)
+            self._pending_duplicate_message = None
 
     def _browse_files(self):
         paths, _ = QFileDialog.getOpenFileNames(
@@ -921,6 +933,7 @@ class MainWindow(QMainWindow):
         self._preview.disable_perspective_edit()
         self._current_path = None
         self._per_file.clear()
+        self._per_file_state.clear()
         # TODO1.1: очищуємо undo/redo історію при очищенні черги
         self._undo_history.clear()
         self._redo_history.clear()
@@ -935,6 +948,17 @@ class MainWindow(QMainWindow):
             return
         self._per_file[path] = self._controls.values()
 
+    def _store_current_base(self):
+        """Зберігає _base/_processed поточного файлу до переходу на інший."""
+        path = self._current_path
+        if path is None or self._base is None:
+            return
+        self._per_file_state[path] = {
+            "base": self._base,
+            "processed": self._processed_copy(),
+            "autofix_applied": self._preview.get_autofix_applied(),
+        }
+
     def _restore_file_settings(self, path: str):
         """Відновлює слайдери для файлу path, або скидає до дефолту (без сигналів)."""
         vals = self._per_file.get(path)
@@ -946,20 +970,42 @@ class MainWindow(QMainWindow):
             self._controls.set_sharpen(0.4, silent=True)
             self._controls.set_hdr(0.0, silent=True)
             self._controls.set_grayscale(False, silent=True)
-            return
-        self._controls.set_shadow_highlight(vals.get("shadow_highlight", 0.0), silent=True)
-        self._controls.set_brightness(vals.get("brightness", 0.0), silent=True)
-        self._controls.set_contrast(vals.get("contrast", 0.0), silent=True)
-        self._controls.set_sharpen(vals.get("sharpen_strength", 0.0), silent=True)
-        self._controls.set_hdr(vals.get("hdr_strength", 0.0), silent=True)
-        self._controls.set_grayscale(vals.get("grayscale", False), silent=True)
+        else:
+            self._controls.set_shadow_highlight(vals.get("shadow_highlight", 0.0), silent=True)
+            self._controls.set_brightness(vals.get("brightness", 0.0), silent=True)
+            self._controls.set_contrast(vals.get("contrast", 0.0), silent=True)
+            self._controls.set_sharpen(vals.get("sharpen_strength", 0.4), silent=True)
+            self._controls.set_hdr(vals.get("hdr_strength", 0.0), silent=True)
+            self._controls.set_grayscale(vals.get("grayscale", False), silent=True)
+        # Знімок історії має містити фактично показані значення, не порожній dict
+        self._per_file[path] = self._controls.values()
         # Не викликаємо _on_controls_changed тут - дозволяємо слайдерам працювати самостійно
 
     # ------------------------------------------------------------------
     # Undo/Redo історія (TODO1.1)
     # ------------------------------------------------------------------
 
-    def _push_undo_snapshot(self) -> None:
+    def _history_limit(self) -> int:
+        """Ліміт кроків історії з налаштувань (типово 5, мінімум 1)."""
+        try:
+            settings = getattr(self, "_settings", None) or {}
+        except RuntimeError:  # тестова заглушка без __init__
+            settings = {}
+        try:
+            value = int(settings.get("history_max_steps", app_settings.DEFAULT_HISTORY_MAX_STEPS))
+        except (TypeError, ValueError):
+            value = app_settings.DEFAULT_HISTORY_MAX_STEPS
+        return max(1, value)
+
+    def _processed_copy(self):
+        """Копія поточного _processed або None (стійко до тестових заглушок)."""
+        try:
+            processed = getattr(self, "_processed", None)
+        except RuntimeError:
+            return None
+        return processed.copy() if processed is not None else None
+
+    def _push_undo_snapshot(self, per_file=None, autofix_applied=None, processed=None) -> None:
         """Зберігає поточний стан (_base + _per_file) в undo-стек для _current_path.
         Очищує redo-стек (будь-яка нова дія користувача скидає redo)."""
         path = self._current_path
@@ -967,13 +1013,14 @@ class MainWindow(QMainWindow):
             return
         snapshot = {
             "base": self._base.copy(),
-            "per_file": dict(self._per_file.get(path, {})),
-            "autofix_applied": self._preview.get_autofix_applied(),
+            "processed": processed.copy() if processed is not None else self._processed_copy(),
+            "per_file": dict(per_file) if per_file is not None else dict(self._per_file.get(path, {})),
+            "autofix_applied": autofix_applied if autofix_applied is not None else self._preview.get_autofix_applied(),
         }
         undo = self._undo_history.setdefault(path, [])
         undo.append(snapshot)
         # Обмежуємо розмір undo-стеку
-        if len(undo) > UNDO_MAX_STEPS:
+        while len(undo) > self._history_limit():
             del undo[0]
         # Нова дія очищує redo-стек
         self._redo_history.pop(path, None)
@@ -1017,7 +1064,9 @@ class MainWindow(QMainWindow):
         self._processed = result.copy()
         self._invalidate_crop_default_cache()
         if update_before:
-            self._preview.set_before(image_utils.make_preview(self._base))
+            # «ДО» = завжди оригінал поточного файлу, не новий _base
+            before_src = self._orig if self._orig is not None else self._base
+            self._preview.set_before(image_utils.make_preview(before_src))
         if update_after:
             self._preview.set_after(image_utils.make_preview(self._processed))
         if update_autofix:
@@ -1042,7 +1091,8 @@ class MainWindow(QMainWindow):
         if path is not None:
             self._per_file[path] = dict(state.get("per_file", {}))
             self._restore_file_settings(path)
-        self._processed = new_base.copy()
+        processed_img = state.get("processed")
+        self._processed = processed_img.copy() if processed_img is not None else new_base.copy()
         self._base_for_perspective = None
         self._perspective_corners = None
         self._perspective_cached_result = None
@@ -1051,7 +1101,7 @@ class MainWindow(QMainWindow):
         self._preview.disable_perspective_edit()
         preview_points.unfreeze_preview_panels(self._preview)
         self._preview.set_before(image_utils.make_preview(self._orig if self._orig is not None else new_base))  # «ДО» = завжди оригінал файлу, а не проміжний стан відкату
-        self._preview.set_after(image_utils.make_preview(new_base))
+        self._preview.set_after(image_utils.make_preview(self._processed))
         # TODO1.1: відновлюємо індикатор Auto Fix із знімку (якщо збережено)
         self._preview.set_autofix_applied(state.get("autofix_applied"))
         self._update_buttons()
@@ -1070,12 +1120,13 @@ class MainWindow(QMainWindow):
         # Поточний стан зберігаємо в redo-стек
         current = {
             "base": self._base.copy() if self._base is not None else None,
+            "processed": self._processed_copy(),
             "per_file": dict(self._per_file.get(path, {})),
             "autofix_applied": self._preview.get_autofix_applied(),
         }
         redo = self._redo_history.setdefault(path, [])
         redo.append(current)
-        if len(redo) > UNDO_MAX_STEPS:
+        while len(redo) > self._history_limit():
             del redo[0]
         # Відновлюємо попередній стан
         state = undo.pop()
@@ -1096,12 +1147,13 @@ class MainWindow(QMainWindow):
         # Поточний стан зберігаємо в undo-стек
         current = {
             "base": self._base.copy() if self._base is not None else None,
+            "processed": self._processed_copy(),
             "per_file": dict(self._per_file.get(path, {})),
             "autofix_applied": self._preview.get_autofix_applied(),
         }
         undo = self._undo_history.setdefault(path, [])
         undo.append(current)
-        if len(undo) > UNDO_MAX_STEPS:
+        while len(undo) > self._history_limit():
             del undo[0]
         # Відновлюємо наступний стан
         state = redo.pop()
@@ -1109,43 +1161,55 @@ class MainWindow(QMainWindow):
         self._set_status("Повторено (Redo)")
 
     def _finish_perspective_session(self, commit: bool) -> None:
-        """TODO1.5: завершує сесію ручної перспективи.
-        Якщо commit=True — комітить поточні _perspective_corners у _base.
-        У будь-якому разі виходить із режиму (скидає _base_for_perspective/
-        _perspective_corners/кеш/драг-флаг і розморожує панелі)."""
-        if self._base_for_perspective is None or self._perspective_corners is None:
-            return
-        if commit:
-            result = pipeline.run_perspective_manual(
-                self._base_for_perspective, self._perspective_corners
-            )
-            # Undo вже створює `_commit_pending_perspective`; тут лише
-            # застосовуємо результат через спільний commit-шлях.
-            self._commit_base_result(
-                result,
-                push_undo=False,
-                update_before=False,
-                update_after=False,
-                update_buttons=False,
-            )
+        perspective_session.finish_perspective_session(self, commit)
+
+    def _commit_pending_perspective(self, commit: bool = True) -> None:
+        perspective_session.commit_pending_perspective(self, commit)
+
+    def _activate_file(self, path: str, img: np.ndarray, *, run_autofix_on_first: bool):
+        """Робить файл поточним: оригінал — у «ДО», стан файлу — у «ПІСЛЯ».
+
+        Раніше збережений у сеансі стан файлу відновлюється як є. Для
+        нового файлу «ПІСЛЯ» одразу стає його оригіналом (або результатом
+        уже збережених слайдерів), а не картинкою попереднього файлу."""
+        self._orig = img
+        self._crop_source = None
+        self._invalidate_crop_default_cache()
         self._base_for_perspective = None
         self._perspective_corners = None
         self._perspective_cached_result = None
         self._persp_drag_applied = False
-        self._clear_edit_mode()
-        self._preview.disable_perspective_edit()
-        preview_points.unfreeze_preview_panels(self._preview)
-
-    def _commit_pending_perspective(self, commit: bool = True) -> None:
-        """TODO1.5: комітить незавершену ручну перспективу в _base ТІЛЬКИ якщо
-        був реальний drag точки. Інакше (простий вхід у режим без перетягування)
-        просто виходить з режиму, не змінюючи _base/orig."""
-        if self._base_for_perspective is None or self._perspective_corners is None:
+        self._pending_deskew_result = None
+        self._slider_drag_snapshot = None
+        try:
+            timer = getattr(self, "_controls_timer", None)
+        except RuntimeError:  # тестова заглушка без __init__
+            timer = None
+        if timer is not None:
+            timer.stop()
+        self._current_path = path
+        had_settings = self._per_file.get(path) is not None
+        self._restore_file_settings(path)
+        self._preview.set_before(image_utils.make_preview(img))
+        saved = (getattr(self, "_per_file_state", {}) or {}).get(path) or {}
+        if saved.get("base") is not None:
+            self._base = saved["base"]
+            processed = saved.get("processed")
+            self._processed = processed if processed is not None else self._base.copy()
+            self._preview.set_after(image_utils.make_preview(self._processed))
+            self._preview.set_autofix_applied(saved.get("autofix_applied"))
+            self._update_buttons()
             return
-        really_commit = commit and self._persp_drag_applied
-        if really_commit:
-            self._push_undo_snapshot()
-        self._finish_perspective_session(commit=really_commit)
+        self._base = img.copy()
+        if had_settings:
+            self._refresh_after_from_current_settings()
+        else:
+            self._processed = self._base.copy()
+            self._preview.set_after(image_utils.make_preview(self._processed))
+        if run_autofix_on_first and self._settings.get("auto_apply_autofix", True):
+            self._do_autofix_classic()
+        else:
+            self._update_buttons()
 
     def _on_queue_selection(self, path: str):
         """Клік на файл у списку — завантажуємо для перегляду."""
@@ -1160,24 +1224,10 @@ class MainWindow(QMainWindow):
             # Скидаємо режим редагування перспективи для попереднього зображення
             self._preview.disable_perspective_edit()
             self._store_current_settings()
+            self._store_current_base()
             from core import loader
             img = loader.load(path)
-            self._orig = img
-            self._base = img.copy()  # початково base = orig
-            self._crop_source = None
-            self._invalidate_crop_default_cache()  # TODO2 крок 3.3
-            self._base_for_perspective = None
-            self._processed = None
-            self._perspective_corners = None  # скидаємо кути перспективи для нового файлу
-            self._current_path = path
-            self._restore_file_settings(path)
-            prev = image_utils.make_preview(img)
-            self._preview.set_before(prev)
-            # Авто-застосування Auto Fix при завантаженні
-            if self._settings.get("auto_apply_autofix", True):
-                self._do_autofix_classic()
-            else:
-                self._update_buttons()
+            self._activate_file(path, img, run_autofix_on_first=True)
         except Exception as e:
             self._logger.error(f"Помилка завантаження файлу {path}: {e}", exc_info=True)
             self._set_status(f"Помилка завантаження: {e}")
@@ -1304,6 +1354,61 @@ class MainWindow(QMainWindow):
 
         self._run_in_background(_work, _on_done, button_to_lock=self._btn_autofix)
 
+    def _manual_result(self, base, vals):
+        """Застосовує поточні слайдери до бази одним викликом пайплайна."""
+        settings = getattr(self, "_settings", None) or {}
+        return pipeline.run_manual_adjustments(
+            base,
+            brightness=vals["brightness"],
+            contrast=vals["contrast"],
+            sharpen_strength=vals["sharpen_strength"],
+            hdr_strength=vals["hdr_strength"],
+            grayscale=vals["grayscale"],
+            shadow_highlight_strength=vals["shadow_highlight"],
+            contrast_mode=settings.get("contrast_mode", "linear"),
+        )
+
+    def _refresh_after_from_current_settings(self):
+        """Перераховує «ПІСЛЯ» поточного файлу з його _base і слайдерів."""
+        if self._base is None:
+            return
+        self._processed = self._manual_result(self._base, self._controls.values())
+        self._preview.set_after(image_utils.make_preview(self._processed))
+
+    def _on_slider_pressed(self):
+        """Фіксує стан перед перетягуванням — майбутній крок «Назад»."""
+        if self._current_path is None or self._base is None:
+            self._slider_drag_snapshot = None
+            return
+        self._slider_drag_snapshot = {
+            "path": self._current_path,
+            "per_file": self._controls.values(),
+            "autofix_applied": self._preview.get_autofix_applied(),
+            "processed": self._processed_copy(),
+        }
+
+    def _on_slider_released(self):
+        """Відпускання повзунка зі зміною — один крок історії (рух під час тяги — ні)."""
+        snap = getattr(self, "_slider_drag_snapshot", None)
+        self._slider_drag_snapshot = None
+        if snap is None or snap["path"] != self._current_path or self._base is None:
+            return
+        if self._controls.values() == snap["per_file"]:
+            return
+        self._push_undo_snapshot(per_file=snap["per_file"],
+                                 autofix_applied=snap["autofix_applied"],
+                                 processed=snap["processed"])
+
+    def _on_grayscale_toggled(self, checked: bool):
+        """Перемикання Ч/Б — застосована дія, тобто крок історії."""
+        if self._current_path is None or self._base is None:
+            return
+        pre = self._per_file.get(self._current_path)
+        if not pre:
+            pre = dict(self._controls.values())
+            pre["grayscale"] = not checked
+        self._push_undo_snapshot(per_file=pre)
+
     def _on_controls_changed(self, vals: Optional[dict] = None):
         """Завдання 2.1: Debounce — тільки запускає таймер, не обробляє негайно.
         При reset_all викликається безпосередньо."""
@@ -1332,16 +1437,7 @@ class MainWindow(QMainWindow):
             if base_for_sliders is None:
                 return
 
-            result = pipeline.run_manual_adjustments(
-                base_for_sliders,
-                brightness=vals["brightness"],
-                contrast=vals["contrast"],
-                sharpen_strength=vals["sharpen_strength"],
-                hdr_strength=vals["hdr_strength"],
-                grayscale=vals["grayscale"],
-                shadow_highlight_strength=vals["shadow_highlight"],
-                contrast_mode=self._settings.get("contrast_mode", "linear"),
-            )
+            result = self._manual_result(base_for_sliders, vals)
             self._processed = result
             self._preview.set_after(image_utils.make_preview(result))
             # Скидаємо індикатор Auto Fix при ручних налаштуваннях
@@ -1547,7 +1643,7 @@ class MainWindow(QMainWindow):
                 self._perspective_corners = None
                 self._base = base_snapshot.copy()
                 self._processed = result
-                self._preview.set_before(image_utils.make_preview(self._base))
+                self._preview.set_before(image_utils.make_preview(self._orig if self._orig is not None else self._base))
                 self._preview.set_after(image_utils.make_preview(result))
                 self._preview.disable_perspective_edit()
                 self._clear_edit_mode()
@@ -1560,8 +1656,8 @@ class MainWindow(QMainWindow):
                 self._pending_deskew_result = result.copy()
                 self._set_edit_mode(EditMode.DESKEW_PENDING)
                 self._processed = result
-                # BEFORE — незмінний оригінал (base_snapshot)
-                self._preview.set_before(image_utils.make_preview(base_snapshot))
+                # BEFORE — завжди незмінний оригінал файлу
+                self._preview.set_before(image_utils.make_preview(self._orig if self._orig is not None else base_snapshot))
                 # AFTER — deskew-результат
                 self._preview.set_after(image_utils.make_preview(result))
                 self._preview.disable_perspective_edit()
@@ -1577,14 +1673,15 @@ class MainWindow(QMainWindow):
                         corners = preview_points.default_perspective_corners(self._base_for_perspective)
                         status = "Документ не знайдено — встановіть точки вручну (auto-detect поза межами)"
                     self._perspective_corners = corners.copy()
-                    self._show_perspective_points(corners, status)
+                    preview_points.show_perspective_points(self._preview, corners, self._base_for_perspective, self._orig, status, self._set_status)
                 else:
                     self._perspective_corners = None
                     self._preview.disable_perspective_edit()
                     self._set_status(status)
-                # Оновлюємо BEFORE з джерелом
+                # Оновлюємо BEFORE тільки оригіналом файлу
                 if self._base_for_perspective is not None:
-                    prev_source = image_utils.make_preview(self._base_for_perspective)
+                    display = self._orig if self._orig is not None else self._base_for_perspective
+                    prev_source = image_utils.make_preview(display)
                     # Завдання 3.5: фіксуємо розмір панелей (якщо увійшли в перспективу)
                     preview_points.freeze_preview_panels(self._preview)
                     self._preview.set_before(prev_source)
@@ -1628,31 +1725,6 @@ class MainWindow(QMainWindow):
             self._btn_apply_deskew.setVisible(visible)
         if hasattr(self, '_btn_cancel_deskew') and self._btn_cancel_deskew is not None:
             self._btn_cancel_deskew.setVisible(visible)
-
-    def _show_perspective_points(
-        self, corners: np.ndarray, status_msg: str
-    ) -> None:
-        """corners — у просторі _base_for_perspective."""
-        if self._base_for_perspective is None:
-            return
-        # Оновлюємо BEFORE: показуємо джерело (до перспективи)
-        prev_source = image_utils.make_preview(self._base_for_perspective)
-        self._preview.set_before(prev_source)
-        # Масштабуємо кути
-        pts = preview_points.corners_to_preview_pts(corners, self._base_for_perspective)
-        self._preview.enable_perspective_edit(pts)
-        self._set_status(status_msg)
-
-    def _do_persp_manual_fallback(self):
-        """Ручний режим з дефолтними точками (80% центру _base_for_perspective)."""
-        source = self._base_for_perspective if self._base_for_perspective is not None else self._base
-        if source is None:
-            return
-        corners = preview_points.default_perspective_corners(source)
-        self._perspective_corners = corners
-        pts = preview_points.corners_to_preview_pts(corners, source)
-        self._preview.enable_perspective_edit(pts)
-        self._set_status("Документ не знайдено — встановіть точки вручну")
 
     def _do_persp_manual(self) -> None:
         """Ручна корекція: знімок, детекція, показ точок.
@@ -1709,8 +1781,9 @@ class MainWindow(QMainWindow):
                     " | Перетягуйте кольорові точки (TL=червона, TR=зелена, BR=синя, BL=жовта)"
         # Зберігаємо кути у просторі зображення
         self._perspective_corners = corners
-        # Оновлюємо BEFORE: показуємо джерело (до перспективи)
-        prev_source = image_utils.make_preview(self._base_for_perspective)
+        # BEFORE завжди показує тільки оригінал файлу
+        display = self._orig if self._orig is not None else self._base_for_perspective
+        prev_source = image_utils.make_preview(display)
         self._preview.set_before(prev_source)
         # Показуємо live результат на AFTER
         try:
@@ -1723,8 +1796,9 @@ class MainWindow(QMainWindow):
             self._preview.set_after(prev_source)
         # Завдання 3.5: фіксуємо розмір панелей
         preview_points.freeze_preview_panels(self._preview)
-        # Виставляємо точки на BEFORE
-        pts = preview_points.corners_to_preview_pts(corners, self._base_for_perspective)
+        # Виставляємо точки на BEFORE (оригінал) у його координатах
+        display_corners = preview_points.scale_corners_between_spaces(corners, self._base_for_perspective.shape, display.shape)
+        pts = preview_points.corners_to_preview_pts(display_corners, display)
         self._preview.enable_perspective_edit(pts)
         self._set_status(status)
         # Застосовуємо слайдери до результату перспективи
@@ -1789,7 +1863,9 @@ class MainWindow(QMainWindow):
         if self._base_for_perspective is None or len(points) != 4:
             return
         try:
-            corners = preview_points.preview_pts_to_corners(points, self._base_for_perspective)
+            display = self._orig if self._orig is not None else self._base_for_perspective
+            display_corners = preview_points.preview_pts_to_corners(points, display)
+            corners = preview_points.scale_corners_between_spaces(display_corners, display.shape, self._base_for_perspective.shape)
             self._perspective_corners = corners
             persp_result = pipeline.run_perspective_manual(
                 self._base_for_perspective, corners
@@ -2231,17 +2307,9 @@ class MainWindow(QMainWindow):
             idx = self._processor.current_index
             self._queue.mark_current(idx)
             img = self._processor.load_current()
-            self._orig = img
-            self._base = img.copy()  # скидаємо базове зображення
-            self._invalidate_crop_default_cache()  # TODO2 крок 3.3
-            self._processed = None
             path = self._processor.current_file()
-            self._current_path = path
-            if path is not None:
-                self._restore_file_settings(path)
-            prev = image_utils.make_preview(img)
-            self._preview.set_before(prev)
-            self._preview.set_after(prev)
+            self._store_current_base()
+            self._activate_file(path or "", img, run_autofix_on_first=False)
             total = self._processor.total
             self._set_status(
                 f"[{idx + 1}/{total}]  {os.path.basename(path or '')}"

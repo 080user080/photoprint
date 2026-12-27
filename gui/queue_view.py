@@ -33,6 +33,7 @@ PREFIX_CURRENT = "▶ "
 class QueueView(QListWidget):
     files_dropped     = pyqtSignal(list)   # list[str]
     selection_changed = pyqtSignal(str)
+    duplicate_file_attempted = pyqtSignal(str)  # файл уже в черзі
 
     _COLOR = {
         "pending": COLOR_PENDING,
@@ -74,12 +75,23 @@ class QueueView(QListWidget):
         for p in paths:
             self._add_item(p)
 
-    def add_files(self, paths: List[str]) -> None:
-        existing = set(self._all_paths())
+    @staticmethod
+    def _norm_path(path: str) -> str:
+        return os.path.normcase(os.path.abspath(path))
+
+    def add_files(self, paths: List[str]) -> List[str]:
+        """Додає файли, яких ще немає; дублі повертає і сповіщає сигналом."""
+        existing = {self._norm_path(p) for p in self._all_paths()}
+        duplicates: List[str] = []
         for p in paths:
-            if p not in existing:
+            key = self._norm_path(p)
+            if key in existing:
+                duplicates.append(p)
+                self.duplicate_file_attempted.emit(p)
+            else:
                 self._add_item(p)
-                existing.add(p)
+                existing.add(key)
+        return duplicates
 
     def mark_current(self, idx: int) -> None:  self._set_status(idx, "current")
     def mark_done(self, idx: int) -> None:     self._set_status(idx, "done")

@@ -3,7 +3,7 @@
 
 Фокус:
 1. _push_undo_snapshot — зберігає _base + _per_file + autofix_applied.
-2. _do_undo/_do_redo — коректне перемикання між стеками, ліміт 2 кроки.
+2. _do_undo/_do_redo — коректне перемикання між стеками, налаштований ліміт (типово 5).
 3. _commit_pending_perspective — коміт лише якщо був реальний drag.
 4. auto_detect_corners — журналює ім'я файлу при невдачі.
 """
@@ -40,6 +40,7 @@ class TestPushUndoSnapshot:
         w = _make_window()
         w._current_path = "/tmp/a.jpg"
         w._base = np.zeros((10, 10, 3), dtype=np.uint8)
+        w._processed = np.full((10, 10, 3), 9, dtype=np.uint8)
         w._per_file = {"/tmp/a.jpg": {"brightness": 0.5}}
         w._preview = type("P", (), {"get_autofix_applied": lambda self: "auto_fix"})()
         w._undo_history = {}
@@ -49,6 +50,7 @@ class TestPushUndoSnapshot:
 
         snap = w._undo_history["/tmp/a.jpg"][0]
         assert snap["base"].shape == (10, 10, 3)
+        assert snap["processed"][0, 0, 0] == 9
         assert snap["per_file"] == {"brightness": 0.5}
         assert snap["autofix_applied"] == "auto_fix"
 
@@ -65,10 +67,27 @@ class TestPushUndoSnapshot:
 
         assert "/tmp/a.jpg" not in w._redo_history
 
-    def test_snapshot_limited_to_2(self):
+    def test_snapshot_limited_to_default_5(self):
         w = _make_window()
         w._current_path = "/tmp/a.jpg"
         w._per_file = {}
+        w._preview = type("P", (), {"get_autofix_applied": lambda self: None})()
+        w._undo_history = {}
+        w._redo_history = {}
+
+        for i in range(7):
+            w._base = np.full((10, 10, 3), i, dtype=np.uint8)
+            w._push_undo_snapshot()
+
+        assert len(w._undo_history["/tmp/a.jpg"]) == 5
+        # Останній збережений — значення 6 (останній виклик)
+        assert w._undo_history["/tmp/a.jpg"][-1]["base"][0,0,0] == 6
+
+    def test_snapshot_respects_settings_limit(self):
+        w = _make_window()
+        w._current_path = "/tmp/a.jpg"
+        w._per_file = {}
+        w._settings = {"history_max_steps": 3}
         w._preview = type("P", (), {"get_autofix_applied": lambda self: None})()
         w._undo_history = {}
         w._redo_history = {}
@@ -77,9 +96,7 @@ class TestPushUndoSnapshot:
             w._base = np.full((10, 10, 3), i, dtype=np.uint8)
             w._push_undo_snapshot()
 
-        assert len(w._undo_history["/tmp/a.jpg"]) == 2
-        # Останній збережений — значення 4 (останній виклик)
-        assert w._undo_history["/tmp/a.jpg"][-1]["base"][0,0,0] == 4
+        assert len(w._undo_history["/tmp/a.jpg"]) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +219,146 @@ class TestUndoRedo:
 
         assert w._base[0, 0, 0] == 2      # стан відкатано
         assert before_calls[-1] == 1      # «ДО» = оригінал, а не відкатаний стан (2)
+
+    def test_undo_restores_processed_after(self):
+        """«ПІСЛЯ» відкату = точне історичне processed зі знімка, не _base."""
+        w = self._setup()
+        after_calls = []
+        w._preview.set_after = lambda img: after_calls.append(int(img[0, 0, 0]))
+
+        w._processed = np.full((10, 10, 3), 8, dtype=np.uint8)
+        w._push_undo_snapshot()  # base=5, processed=8
+        w._base = np.full((10, 10, 3), 3, dtype=np.uint8)
+        w._processed = np.full((10, 10, 3), 4, dtype=np.uint8)
+
+        w._do_undo()
+
+        assert w._base[0, 0, 0] == 5
+        assert w._processed[0, 0, 0] == 8
+        assert after_calls[-1] == 8
+
+
+# ---------------------------------------------------------------------------
+# Крок історії від повзунка: лише відпускання зі зміною
+# ---------------------------------------------------------------------------
+
+class TestSliderHistoryStep:
+    def _setup(self):
+        w = _make_window()
+        w._current_path = "/tmp/a.jpg"
+        w._base = np.full((10, 10, 3), 5, dtype=np.uint8)
+        w._processed = np.full((10, 10, 3), 6, dtype=np.uint8)
+        w._per_file = {"/tmp/a.jpg": {"brightness": 0.1}}
+        w._preview = type("P", (), {"get_autofix_applied": lambda self: "auto_fix"})()
+        w._controls = type("C", (), {"values": lambda self: dict(self._vals)})()
+        w._controls._vals = {"brightness": 0.1}
+        w._undo_history = {}
+        w._redo_history = {"/tmp/a.jpg": [{"base": np.zeros((1, 1, 3), dtype=np.uint8)}]}
+        w._slider_drag_snapshot = None
+        return w
+
+    def test_release_with_change_pushes_pre_drag_state(self):
+        w = self._setup()
+        w._on_slider_pressed()
+        w._controls._vals = {"brightness": 0.5}
+        w._on_slider_released()
+
+        assert len(w._undo_history["/tmp/a.jpg"]) == 1
+        snap = w._undo_history["/tmp/a.jpg"][0]
+        assert snap["per_file"] == {"brightness": 0.1}
+        assert snap["processed"][0, 0, 0] == 6
+        assert snap["autofix_applied"] == "auto_fix"
+        assert "/tmp/a.jpg" not in w._redo_history
+        assert w._slider_drag_snapshot is None
+
+    def test_release_without_change_pushes_nothing(self):
+        w = self._setup()
+        w._on_slider_pressed()
+        w._on_slider_released()
+        assert w._undo_history == {}
+
+    def test_grayscale_toggle_pushes_pre_toggle_state(self):
+        w = self._setup()
+        w._controls._vals = {"brightness": 0.5, "grayscale": True}
+        w._on_grayscale_toggled(True)
+        assert len(w._undo_history["/tmp/a.jpg"]) == 1
+        assert w._undo_history["/tmp/a.jpg"][0]["per_file"] == {"brightness": 0.1}
+
+    def test_release_after_file_switch_is_ignored(self):
+        w = self._setup()
+        w._on_slider_pressed()
+        w._current_path = "/tmp/b.jpg"
+        w._controls._vals = {"brightness": 0.9}
+        w._on_slider_released()
+        assert w._undo_history == {}
+        assert w._slider_drag_snapshot is None
+
+
+# ---------------------------------------------------------------------------
+# Активація файлу: «ДО»/«ПІСЛЯ» належать обраному файлу
+# ---------------------------------------------------------------------------
+
+class TestActivateFile:
+    def _setup(self):
+        w = _make_window()
+        w._per_file = {}
+        w._per_file_state = {}
+        w._settings = {}
+        w._base = None
+        w._orig = None
+        w._crop_source = None
+        w._base_for_perspective = None
+        w._perspective_corners = None
+        w._processed = None
+        w._current_path = None
+        calls = {"before": [], "after": [], "autofix": []}
+        w._preview = type("P", (), {
+            "set_before": lambda self, img: calls["before"].append(int(img[0, 0, 0])),
+            "set_after": lambda self, img: calls["after"].append(int(img[0, 0, 0])),
+            "set_autofix_applied": lambda self, v: calls["autofix"].append(v),
+        })()
+        w._invalidate_crop_default_cache = lambda: None
+        w._restore_file_settings = lambda path: None
+        w._update_buttons = lambda: None
+        return w, calls
+
+    def test_first_visit_after_equals_original(self):
+        w, calls = self._setup()
+        img = np.full((10, 10, 3), 7, dtype=np.uint8)
+        w._activate_file("/tmp/a.jpg", img, run_autofix_on_first=False)
+        assert w._current_path == "/tmp/a.jpg"
+        assert calls["before"][-1] == 7
+        assert calls["after"][-1] == 7
+        assert w._processed[0, 0, 0] == 7
+
+    def test_saved_state_restored_on_return(self):
+        w, calls = self._setup()
+        w._per_file_state["/tmp/a.jpg"] = {
+            "base": np.full((10, 10, 3), 3, dtype=np.uint8),
+            "processed": np.full((10, 10, 3), 4, dtype=np.uint8),
+            "autofix_applied": "auto_fix",
+        }
+        img = np.full((10, 10, 3), 7, dtype=np.uint8)
+        w._activate_file("/tmp/a.jpg", img, run_autofix_on_first=False)
+        assert calls["before"][-1] == 7
+        assert calls["after"][-1] == 4
+        assert w._base[0, 0, 0] == 3
+        assert w._processed[0, 0, 0] == 4
+        assert calls["autofix"] == ["auto_fix"]
+
+    def test_saved_sliders_without_base_refresh_after(self):
+        w, calls = self._setup()
+        w._per_file["/tmp/a.jpg"] = {"brightness": 0.3}
+        refreshed = []
+        def _refresh():
+            refreshed.append(True)
+            w._processed = np.full((10, 10, 3), 9, dtype=np.uint8)
+            calls["after"].append(9)
+        w._refresh_after_from_current_settings = _refresh
+        img = np.full((10, 10, 3), 7, dtype=np.uint8)
+        w._activate_file("/tmp/a.jpg", img, run_autofix_on_first=False)
+        assert refreshed == [True]
+        assert calls["after"][-1] == 9
 
 
 # ---------------------------------------------------------------------------

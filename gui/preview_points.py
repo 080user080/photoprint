@@ -6,7 +6,7 @@
 панелей під час редагування перспективи.
 """
 
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 from PyQt6.QtCore import QPoint
@@ -69,6 +69,38 @@ def full_frame_crop_corners(image: np.ndarray) -> np.ndarray:
         [w - 1, h - 1],
         [0, h - 1],
     ], dtype=np.float32)
+
+
+def scale_corners_between_spaces(
+    corners: np.ndarray,
+    from_shape,
+    to_shape,
+) -> np.ndarray:
+    """Пропорційно переносить кути між просторами двох зображень."""
+    scaled = np.array(corners, dtype=np.float32, copy=True)
+    if scaled.size == 0 or tuple(from_shape[:2]) == tuple(to_shape[:2]):
+        return scaled
+    scaled[:, 0] *= to_shape[1] / from_shape[1]
+    scaled[:, 1] *= to_shape[0] / from_shape[0]
+    return scaled
+
+
+def show_perspective_points(preview_panel, corners, base_for_perspective,
+                            orig, status_msg, set_status) -> None:
+    """Показує точки перспективи на панелі «ДО».
+
+    Панель «ДО» завжди містить оригінал файлу; кути, задані у просторі
+    _base_for_perspective, пропорційно переносяться в простір оригіналу."""
+    if base_for_perspective is None:
+        return
+    display = orig if orig is not None else base_for_perspective
+    preview_panel.set_before(image_utils.make_preview(display))
+    display_corners = scale_corners_between_spaces(
+        corners, base_for_perspective.shape, display.shape
+    )
+    pts = corners_to_preview_pts(display_corners, display)
+    preview_panel.enable_perspective_edit(pts)
+    set_status(status_msg)
 
 
 def freeze_preview_panels(preview_panel) -> None:
