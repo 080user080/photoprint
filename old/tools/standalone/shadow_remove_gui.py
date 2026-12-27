@@ -1,5 +1,5 @@
 """
-shadow_remove_gui.py
+Застарілий окремий GUI ручного тестування видалення тіней (архів).
 Standalone GUI for shadow removal from document images.
 Dependencies: opencv-python, numpy, Pillow (pip install opencv-python numpy Pillow)
 """

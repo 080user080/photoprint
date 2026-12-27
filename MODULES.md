@@ -1,98 +1,94 @@
 # MODULES — мапа модулів проєкту
 
+Файл генерується автоматично (utils/modules_gen.py) — НЕ редаґуйте вручну.
+Оновлюється на старті тестів та при запуску програми. Описи модуля — це перший
+рядок його докстрінга; борг — tests/file_size_allowlist.txt.
+
 Перед аналізом коду читай цей файл (AGENTS.md §0.2). Нова функція потрапляє в модуль,
 який відповідає за її область; якщо відповідного модуля немає — створи новий
 (AGENTS.md §4.1), а не нагромаджуй логіку в найбільшому файлі.
 
 ## main.py
-Точка входу: QApplication, стилі, запуск MainWindow. Мінімальна інтеграційна логіка.
+Точка входу програми PhotoPrint: QApplication, стилі, запуск MainWindow.
 
 ## core/ — ввід/вивід файлів
-- `loader.py` — завантаження зображень з конвертацією форматів (JPG/PNG/WEBP/TIFF/HEIC,
-  RAW через rawpy) → BGR numpy.
-- `saver.py` — збереження зображення у JPG.
-- `printer.py` — відправка на друк через priPrinter або системний принтер.
+- `loader.py` — Завантаження зображень з конвертацією форматів → BGR numpy array.
+- `printer.py` — Відправка зображення на друк через win32print (pywin32) на будь-який принтер системи.
+- `saver.py` — Збереження зображення у JPG.
 
 ## processing/ — обробка зображень (без Qt-залежностей)
-- `pipeline.py` — єдина точка входу для GUI (run_autofix, run_full_auto, ручні корекції).
-- `doc_classifier.py` — класифікація типу: bw_document / color_document / photo.
-- `autofix.py` — автоматична корекція під фото документів.
-- `diagnostics.py` — діагностика зображення (градієнт, контраст, яскравість, розмиття);
-  `detect_face` — тонкий делегат до `face_detect.py`.
-- `face_detect.py` — детекція обличчя (YuNet через FaceDetectorYN; модель
-  models/face_detection_yunet.onnx). Працює з OpenCV 4.x і 5.x; синглтон + lock
-  (batch-обробка йде паралельними потоками).
-- `perspective.py` — перспективна корекція: авто-детекція, ручна, 4-точковий warp.
-- `shadow_remove.py` — видалення градієнтних тіней через background estimation.
-- `shadow_highlight.py` — висвітлення тіней (LAB).
-- `brightness_contrast.py` — яскравість і контраст, з авто-режимами (перцентилі).
-- `sharpen.py` — різкість (Unsharp Mask) + авто-різкість за аналізом blur.
-- `hdr.py` — HDR tone mapping.
-- `color_cast.py` — корекція кольорового відтінку фону документа.
-- `white_background.py` — автоматичне білізнення фону документа.
-- `text_mask.py` — детектор текстових/однотонних областей.
-- `detail_map.py` — карта деталізації зображення.
-- `deskew.py` — вимірювання та виправлення нахилу (HoughLinesP). Викликається
-  pipeline після перспективної корекції; формат HoughLinesP нормалізується
-  під OpenCV 4.x/5.x.
+- `autofix.py` — Auto Fix — автоматична корекція під фото документів.
+- `brightness_contrast.py` — Яскравість і контраст з авто-режимами (перцентилі).
+- `color_cast.py` — Корекція кольорового відтінку фону документа.
+- `deskew.py` — Вимірювання та виправлення нахилу документа; HoughLinesP нормалізовано під OpenCV 4.x/5.x.
+- `detail_map.py` — Карта локальної деталізації зображення.
+- `diagnostics.py` — Діагностика зображення; детекція обличчя — тонкий делегат до face_detect.py.
+- `doc_classifier.py` — Класифікація типу зображення: bw_document / color_document / photo.
+- `face_detect.py` — Детекція обличчя через нейромрежу YuNet (OpenCV FaceDetectorYN).
+- `hdr.py` — HDR tone mapping — локальне витягування деталей із тіней та світла.
+- `perspective.py` — Перспективна корекція: ручна (4 точки) та авто (детекція кутів).
+- `pipeline.py` — Pipeline — єдина точка входу для GUI.
+- `shadow_highlight.py` — Висвітлення тіней (Shadow Highlight).
+- `shadow_remove.py` — Видалення тіней з документів через background estimation.
+- `sharpen.py` — Різкість зображення (Unsharp Mask).
+- `text_mask.py` — Детектор текстових/однотонних областей на зображенні документа.
+- `white_background.py` — Модуль автоматичного білізнення фону для документів.
 
 ## gui/ — інтерфейс (PyQt6)
-- `main_window.py` — головне вікно: черга, кнопки, фонові задачі. (Великий — декомпозиція
-  запланована, TODO.md пріоритет 2.2)
-- `preview.py` — прев'ю До/Після, crop-рамка, кружечки перспективи. (Великий — декомпозиція)
-- `controls.py` — панель інструментів: слайдери, кнопки, чекбоксі.
-- `queue_view.py` — список файлів у черзі.
-- `settings_window.py` — вікно налаштувань (редгування settings.ini). (Великий)
-- `edit_state.py` — явна модель взаємовиключних режимів редагування.
-- `preview_points.py` — координати точок перспективи/кадрування між простором
-  зображення і прев'ю; показ точок перспективи на «ДО» (завжди оригінал файлу)
-  і фіксація розміру панелей під час редагування.
-- `perspective_session.py` — завершення сесії ручної перспективи: коміт у _base
-  лише після реального перетягування точки, інакше вихід без змін.
-- `settings_tests_page.py` — сторінка налаштувань тестових зображень (частина
-  вікна налаштувань).
+- `controls.py` — Панель інструментів: яскравість, контраст, різкість, HDR, Ч/Б, перспектива.
+- `edit_state.py` — Явна модель взаємовиключних режимів редагування MainWindow.
+- `main_window.py` — Головне вікно PhotoPrint: черга, кнопки, фонові задачі.
+- `perspective_session.py` — Завершення сесії ручної перспективи.
+- `preview.py` — Прев'ю До/Після (До — завжди оригінал файлу), crop-рамка, 4 точки перспективи.
+- `preview_points.py` — Координати точок на панелях перегляду та фіксація розміру панелей.
+- `queue_view.py` — Список файлів у черзі.
+- `settings_tests_page.py` — Сторінка налаштувань тестових зображень.
+- `settings_window.py` — Вікно налаштувань — відображає і редагує settings.ini.
 
 ## batch/ — пакетна обробка
-- `batch_processor.py` — пакетна обробка зображень у фоновому потоці.
+- `batch_processor.py` — Пакетна обробка зображень: паралельна обробка вікном + друк у порядку черги.
 
 ## config/ — налаштування
-- `app_settings.py` — читання та запис config/settings.ini.
+- `app_settings.py` — Читання та запис settings.ini.
 
 ## utils/ — утиліти
-- `logger.py` — логування у logs/photoprint.log.
-- `file_utils.py` — фільтри підтримуваних файлів, збирання файлів з теки.
-- `image_utils.py` — утиліти numpy/OpenCV з кешуванням.
-- `coord_transform.py` — перетворення координат між повним зображенням та прев'ю.
-- `win_drop.py` — Windows drag & drop (WM_DROPFILES).
+- `coord_transform.py` — Перетворення координат між повнорозмірним зображенням і preview.
+- `file_utils.py` — Утиліти для роботи з файлами: фільтри підтримуваних розширень, збирання зображень з теки.
+- `image_utils.py` — Утиліти для роботи із зображеннями (numpy/OpenCV) з LRU-кешем прев'ю.
+- `logger.py` — Централізоване логування PhotoPrint: консоль (WARNING+) та rotating-файл.
+- `modules_gen.py` — Генерація мапи модулів MODULES.md з коду.
+- `win_drop.py` — Windows Drag & Drop через WM_DROPFILES.
 
 ## scaner/ — автономна утиліта розробника (поза основною програмою)
-- `scaner.py` — PyQt6-обгортка генерації контекст-звітів про Python-проєкт.
-  Вихід — теки ContextReports_* у корені проєкту. Має власний settings.ini.
+- `scaner.py` — GUI-обгортка для генерації контексту Python-проєкту (PyQt6).
 
 ## old/ — архів legacy-коду (не імпортується основною програмою)
-- `tools/standalone/shadow_remove_gui.py` — старий окремий tkinter-GUI ручного
-  тестування видалення тіней; алгоритм у ньому застарів (розійшовся з
-  processing/shadow_remove.py). Перенесено з tools/ рішенням розробника 27.12.2026.
+- `tools/standalone/shadow_remove_gui.py` — Застарілий окремий GUI ручного тестування видалення тіней (архів).
 
 ## models/
-- `face_detection_yunet.onnx` (~227 КБ) — модель детекції обличчя YuNet.
-  Завантажена з opencv_zoo через Git LFS (media.githubusercontent), скоммічена
-  у репо — рантайм-завантажень немає, програма працює офлайн.
+- `face_detection_yunet.onnx` (~227 КБ) — ONNX-модель, скоммічена у репо (програма працює офлайн).
 
 ## tests/
-- `unit/` — unit-тести (pytest; CI запускає на ubuntu).
+- `unit/` — unit-тести (pytest; CI запускає на Windows).
 - `scenarios/` + `gui_tester.py` — GUI-сценарії, потребують реального desktop (маркер gui).
 - `test_images/` — тестові зображення для сценаріїв (беруться як glob *.jpg).
-- `conftest.py` — додає корінь проєкту в sys.path, загальні фікстури.
+- `conftest.py` — корінь проєкту в sys.path, загальні фікстури, оновлення MODULES.md.
+- `test_file_size_guard.py` + `file_size_allowlist.txt` — сторож розмірів файлів.
 
 ## Куди додавати нову функціональність
 - Новий етап обробки → окремий модуль у processing/ + мінімальна інтеграція через pipeline.py.
 - Новий елемент GUI → модуль gui/ за відповідальністю.
-- Нова налаштування → config/app_settings.py + вікно settings_window.py.
+- Нове налаштування → config/app_settings.py + вікно settings_window.py.
 - Спільна допоміжна логіка → utils/, якщо вона справді перевикористовується.
 
 ## Межі розміру файлів (AGENTS.md)
-До 400 рядків — нову логіку можна додавати; понад 400 — нову функціональність заборонено;
-понад 600 — спершу декомпозиція окремим комітом. Станом на грудень 2026 понад 600:
-gui/main_window.py, gui/preview.py, gui/settings_window.py, processing/perspective.py,
-processing/pipeline.py, processing/shadow_remove.py (декомпозиція — TODO.md 2.2).
+До 400 рядків — нову логіку можна додавати; понад 400 — нову функціональність
+заборонено; понад 600 — спершу декомпозиція окремим комітом.
+Технічний борг (tests/file_size_allowlist.txt), за спаданням розміру:
+- `gui/main_window.py` — 2500 рядків — потрібна декомпозиція
+- `processing/perspective.py` — 1308 рядків — потрібна декомпозиція
+- `gui/settings_window.py` — 1169 рядків — потрібна декомпозиція
+- `gui/preview.py` — 942 рядків — потрібна декомпозиція
+- `processing/pipeline.py` — 892 рядків — потрібна декомпозиція
+- `processing/shadow_remove.py` — 606 рядків — потрібна декомпозиція
+- `processing/diagnostics.py` — 437 рядків

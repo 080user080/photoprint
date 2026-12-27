@@ -1,11 +1,18 @@
 """
-Точка входу програми PhotoPrint.
+Точка входу програми PhotoPrint: QApplication, стилі, запуск MainWindow.
 """
 
 import sys
 import os
 
 sys.path.insert(0, os.path.dirname(__file__))
+
+# Оновлення мапи модулів при запуску (у .exe генератор пропускає себе сам)
+try:
+    from utils.modules_gen import refresh_modules_map
+    refresh_modules_map()
+except Exception:
+    pass  # документація не має валити запуск програми
 
 import cv2
 

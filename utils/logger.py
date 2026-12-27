@@ -1,5 +1,5 @@
 """
-Logger configuration for PhotoPrint.
+Централізоване логування PhotoPrint: консоль (WARNING+) та rotating-файл.
 Provides centralized logging setup for all modules.
 """
 

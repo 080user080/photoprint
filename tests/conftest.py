@@ -10,6 +10,15 @@ _project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
+# Оновлення мапи модулів на старті тестів (мапа має бути свіжою — AGENTS.md §0.2).
+# Помилка генератора не зупиняє тести — лише попередження.
+try:
+    from utils.modules_gen import refresh_modules_map
+    refresh_modules_map()
+except Exception as _gen_exc:
+    import warnings
+    warnings.warn(f"modules_gen: MODULES.md не оновлено: {_gen_exc}")
+
 
 @pytest.fixture
 def test_image_path() -> str:
