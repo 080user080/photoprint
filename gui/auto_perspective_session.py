@@ -57,6 +57,11 @@ def on_contour_clicked(window, points) -> None:
     if source is None or window._base is None or len(points) != 4:
         window._set_status("Вийдіть курсором за межі зображення для застосування")
         return
+    if window._base is not getattr(window, "_auto_persp_contour_base", None):
+        # _base змінився після показу контуру — геометрія застаріла
+        window._preview._before.clear_auto_contour()
+        window._set_status("Зображення змінилося — натисніть «Авто-перспектива»")
+        return
     corners_full = crop_session._points_to_source_corners(window, source, points)
     bbox = auto_perspective.corners_to_bounding_crop_rect(corners_full, source.shape[:2])
     # Порядок: спочатку рамка, потім кружечки — set_crop_rect скидає detached.
@@ -120,6 +125,7 @@ def _on_detect_done(window, generation, base_reference, base_id, immediate, corn
         if immediate:
             window._set_status("Документ не знайдено — кадруйте вручну")
         return
+    window._auto_persp_contour_base = base_reference
     window._preview._before.set_auto_contour(
         _corners_to_before_pts(window, base_reference, corners)
     )

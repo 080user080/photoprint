@@ -94,6 +94,7 @@ def _make_window(qapp):
     w._auto_persp_cancelled = False
     w._auto_persp_done_reference = None
     w._auto_persp_done_base_id = None
+    w._auto_persp_contour_base = None
     statuses = []
     w._set_status = lambda msg: statuses.append(msg)
     w._statuses = statuses
@@ -249,8 +250,20 @@ class TestContourClicked:
         assert len(w._statuses) == 1
         assert w._calls == []
 
+    def test_stale_base_after_contour_shown_rejected(self, qapp, monkeypatch):
+        # _base змінився після показу контуру (коміт/undo) — застосування
+        # застарілої геометрії заборонене
+        w = _make_contour_window(qapp)
+        w._auto_persp_contour_base = w._base
+        w._base = np.ones((50, 60, 3), dtype=np.uint8)  # новий об'єкт
+        monkeypatch.setattr(crop_session, "active_source", lambda window: window._base)
+        aps.on_contour_clicked(w, [QPoint(5, 5), QPoint(30, 5), QPoint(30, 25), QPoint(5, 25)])
+        assert w._statuses == ["Зображення змінилося — натисніть «Авто-перспектива»"]
+        assert w._calls == [("clear", None)]
+
     def test_applies_frame_circles_preview_commit(self, qapp, monkeypatch):
         w = _make_contour_window(qapp)
+        w._auto_persp_contour_base = w._base  # контур показаний для поточної бази
         monkeypatch.setattr(crop_session, "active_source", lambda window: window._base)
         corners = np.array([[10, 10], [50, 10], [50, 40], [10, 40]], dtype=np.float32)
         monkeypatch.setattr(crop_session, "_points_to_source_corners",
