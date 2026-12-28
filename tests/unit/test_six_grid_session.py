@@ -276,6 +276,25 @@ class _FakeControls:
     def values(self):
         return dict(self._vals)
 
+    # Мовчазні сеттери панелі (як ControlsPanel.set_*): пишуть у _vals без сигналів.
+    def set_shadow_highlight(self, v, silent=True):
+        self._vals["shadow_highlight"] = v
+
+    def set_brightness(self, v, silent=True):
+        self._vals["brightness"] = v
+
+    def set_contrast(self, v, silent=True):
+        self._vals["contrast"] = v
+
+    def set_sharpen(self, v, silent=True):
+        self._vals["sharpen_strength"] = v
+
+    def set_hdr(self, v, silent=True):
+        self._vals["hdr_strength"] = v
+
+    def set_grayscale(self, v, silent=True):
+        self._vals["grayscale"] = v
+
 
 def _real_manual_result(base, vals):
     return pipeline.run_manual_adjustments(
@@ -328,6 +347,45 @@ def test_display_toggle_grayscale_and_back_without_recompute(qapp):
     assert not _is_gray(window._six_grid.variants["contrast"])
     assert np.array_equal(window._six_grid_recipe_tiles["contrast"], _color_img())
     assert window._six_grid.original is None
+
+
+def test_tile_extras_override_live_sliders_on_display(qapp):
+    """Extras тайтла перемагають живі повзунки лише на своєму тайтлі."""
+    window = _DisplayWindow()   # живий Ч/Б вимкнено
+    window._settings.update({"six_grid_sharpen_extras": "grayscale=1"})
+    bridge = ses._SixGridBridge(window)
+    bridge.on_variant(1, "sharpen", _color_img())
+    bridge.on_variant(1, "contrast", _color_img())
+    assert _is_gray(window._six_grid.variants["sharpen"])
+    assert not _is_gray(window._six_grid.variants["contrast"])
+    # чисті рецепти лишаються кольоровими
+    assert not _is_gray(window._six_grid_recipe_tiles["sharpen"])
+
+
+def test_click_tile_applies_extras_and_moves_panel(qapp):
+    """Клік по тайтлу з extras: «Після» — рецепт саме з extras; панель стає набором тайтла."""
+    window = _ManualWindow()
+    window._settings.update({"six_grid_sharpen_extras": "grayscale=1;brightness=0.5"})
+    window._orig = _color_img()
+    ses.on_variant_selected(window, "sharpen")
+
+    assert not _is_gray(window.base_committed)
+    expected = _real_manual_result(window.base_committed, {"brightness": 0.5, "grayscale": True})
+    assert np.array_equal(window._processed, expected)
+    assert _is_gray(window._processed)
+    assert window._controls._vals["grayscale"] is True
+    assert window._controls._vals["brightness"] == pytest.approx(0.5)
+
+
+def test_click_other_tile_ignores_foreign_extras(qapp):
+    """Extras іншого варіанта на клік не впливають (живі повзунки — як раніше)."""
+    window = _ManualWindow()
+    window._settings.update({"six_grid_sharpen_extras": "grayscale=1"})
+    window._orig = _color_img()
+    ses.on_variant_selected(window, "contrast")
+
+    assert not _is_gray(window._processed)
+    assert window._controls._vals["grayscale"] is False
 
 
 def test_each_tile_click_commits_matching_variant(qapp):

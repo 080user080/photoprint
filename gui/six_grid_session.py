@@ -15,7 +15,7 @@ from PyQt6.QtCore import QThread, QObject, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication
 
 from gui import six_grid as six_grid_ui
-from processing import six_grid_recipes
+from processing import six_grid_extras, six_grid_recipes
 from utils import image_utils
 
 # Максимальна сторона зменшеної копії для тайлів сітки (швидкий рахунок)
@@ -53,6 +53,44 @@ def _controls_values(window) -> dict:
                 if key in current:
                     vals[key] = current[key]
     return vals
+
+
+def _variant_vals(window, key: str, base_vals: dict) -> dict:
+    """Ефективні повзунки тайтла: живі повзунки, перекриті extras цього варіанта."""
+    return six_grid_extras.effective_values(getattr(window, "_settings", None), key, base_vals)
+
+
+# Ім'я extras-обробки → метод панелі, що ставить повзунок мовчки (без сигналу).
+_PANEL_SETTERS = {
+    "shadow_highlight": "set_shadow_highlight",
+    "brightness": "set_brightness",
+    "contrast": "set_contrast",
+    "sharpen_strength": "set_sharpen",
+    "hdr_strength": "set_hdr",
+    "grayscale": "set_grayscale",
+}
+
+
+def _apply_extras_to_controls(window, key: str):
+    """Ставить панель програми у значення extras обраного тайтла.
+
+    Без цього наступний рух повзунка перерахував би «Після» живими
+    значеннями й розійшовся б із тайтлом, який щойно клікнули."""
+    extras = six_grid_extras.extras_for_variant(getattr(window, "_settings", None), key)
+    if not extras:
+        return
+    controls = getattr(window, "_controls", None)
+    if controls is None:
+        return
+    try:
+        for name, value in extras.items():
+            setter = getattr(controls, _PANEL_SETTERS[name], None)
+            if setter is not None:
+                setter(value)
+    except Exception as exc:
+        logger = getattr(window, "_logger", None)
+        if logger is not None:
+            logger.warning(f"сітка: extras тайтла {key} не перенесено в панель: {exc}")
 
 
 def _manual_display(window, image: np.ndarray, vals: dict):
@@ -146,7 +184,9 @@ class _SixGridBridge(QObject):
             tiles = {}
             self._window._six_grid_recipe_tiles = tiles
         tiles[key] = image
-        display = _manual_display(self._window, image, _controls_values(self._window))
+        display = _manual_display(
+            self._window, image, _variant_vals(self._window, key, _controls_values(self._window))
+        )
         self._window._six_grid.set_variant(key, display)
 
     def on_error(self, generation: int, key: str, message: str):
@@ -171,7 +211,7 @@ def refresh_display_tiles(window, vals=None):
     if grid is None:
         return
     for key, image in list(tiles.items()):
-        grid.set_variant(key, _manual_display(window, image, vals))
+        grid.set_variant(key, _manual_display(window, image, _variant_vals(window, key, vals)))
 
 
 def _queue_display_refresh(window, vals=None):
@@ -325,6 +365,7 @@ def on_variant_selected(window, key: str):
         _commit_selected(window, window._orig.copy(), "Шість квадратів: обрано «оригінал»", vals_snapshot)
         show_preview(window)
         return
+    vals_snapshot = _variant_vals(window, key, vals_snapshot)
 
     _stop_thread(window)
     path_snapshot = window._current_path
@@ -337,6 +378,7 @@ def on_variant_selected(window, key: str):
     def _on_done(result):
         if window._current_path != path_snapshot:
             return  # файл уже змінився — ігноруємо застарілий результат
+        _apply_extras_to_controls(window, key)
         _commit_selected(window, result, f"Шість квадратів: обрано «{key}»", vals_snapshot)
         show_preview(window)
 
