@@ -27,6 +27,9 @@ def test_defaults_without_section():
         assert s["six_grid_sharpen_strength"] == app_settings.DEFAULT_SIX_GRID_SHARPEN_STRENGTH
         assert s["six_grid_blur_sharpen_strength"] == app_settings.DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH
         assert s["six_grid_autofix_contrast"] == app_settings.DEFAULT_SIX_GRID_AUTOFIX_CONTRAST
+        assert s["six_grid_contrast_sharpen_low"] == app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW
+        assert s["six_grid_contrast_sharpen_high"] == app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH
+        assert s["six_grid_autofix_sharpen_strength"] == app_settings.DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH
     finally:
         os.unlink(path)
 
@@ -52,11 +55,38 @@ def test_roundtrip_all_keys():
             "six_grid_blur_contrast_high": 99.0,
             "six_grid_blur_sharpen_strength": 0.9,
             "six_grid_autofix_contrast": 0.2,
+            "six_grid_contrast_sharpen_low": 2.0,
+            "six_grid_contrast_sharpen_high": 98.0,
+            "six_grid_autofix_sharpen_strength": 0.65,
         }
         app_settings.save(settings, path)
         loaded = app_settings.load(path)
         for key, value in settings.items():
             assert loaded[key] == value, key
+    finally:
+        os.unlink(path)
+
+
+def test_old_ini_fallback_chain():
+    """Старий ini лише зі спільними ключами: нові ключі квадратів 5–6
+    підхоплюють старі значення; явно записаний новий ключ перемагає старий."""
+    path = _make_tmp_ini()
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(
+                "[six_grid]\n"
+                "contrast_low = 7.0\n"
+                "contrast_high = 88.0\n"
+                "sharpen_strength = 0.9\n"
+                "contrast_sharpen_strength = 0.33\n"
+                "contrast_sharpen_low = 1.5\n"
+            )
+        s = app_settings.load(path)
+        assert s["six_grid_contrast_low"] == 7.0
+        assert s["six_grid_contrast_sharpen_low"] == 1.5        # новий ключ переміг
+        assert s["six_grid_contrast_sharpen_high"] == 88.0      # fallback на спільний
+        assert s["six_grid_autofix_sharpen_strength"] == 0.9    # fallback на спільний
+        assert s["six_grid_contrast_sharpen_strength"] == 0.33  # ожилий власний ключ квадрата 5
     finally:
         os.unlink(path)
 

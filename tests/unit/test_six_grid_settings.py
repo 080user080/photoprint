@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import QApplication
 from config import app_settings
 from gui.settings_constants import SECTIONS
 from gui.settings_six_grid_page import (
-    _FIELDS, apply_six_grid, build_six_grid_page, collect_six_grid,
+    _FIELDS, _GROUPS, apply_six_grid, build_six_grid_page, collect_six_grid,
 )
 
 _FIELD_KEYS = {field[0] for field in _FIELDS}
@@ -43,6 +43,15 @@ def test_build_creates_widgets_on_window(qapp):
     assert set(window._six_grid_spins) == _FIELD_KEYS
 
 
+def test_groups_cover_all_fields_without_overlap(qapp):
+    """Групи по квадратах 1–6: кожен ключ рівно в одній групі, квадрат 1 без полів."""
+    assert [title.split(" ")[1] for title, _keys in _GROUPS] == ["1", "2", "3", "4", "5", "6"]
+    grouped = [key for _title, keys in _GROUPS for key in keys]
+    assert set(grouped) == _FIELD_KEYS
+    assert len(grouped) == len(set(grouped))
+    assert _GROUPS[0][1] == ()
+
+
 def test_apply_defaults_when_keys_missing(qapp):
     window = _FakeWindow()
     _keep = build_six_grid_page(window)
@@ -60,6 +69,8 @@ def test_roundtrip_custom_values(qapp):
         "six_grid_sharpen_strength": 0.75,
         "six_grid_blur_highlight_strength": 1.2,
         "six_grid_autofix_contrast": 0.3,
+        "six_grid_contrast_sharpen_low": 4.0,
+        "six_grid_autofix_sharpen_strength": 0.55,
     }
     apply_six_grid(window, values)
     collected = collect_six_grid(window)
@@ -67,6 +78,8 @@ def test_roundtrip_custom_values(qapp):
     assert collected["six_grid_sharpen_strength"] == pytest.approx(0.75)
     assert collected["six_grid_blur_highlight_strength"] == pytest.approx(1.2)
     assert collected["six_grid_autofix_contrast"] == pytest.approx(0.3)
+    assert collected["six_grid_contrast_sharpen_low"] == pytest.approx(4.0)
+    assert collected["six_grid_autofix_sharpen_strength"] == pytest.approx(0.55)
     # Решта ключів притомна
     assert _SIX_GRID_KEYS <= set(collected)
 

@@ -45,9 +45,15 @@ def apply_contrast(image: np.ndarray, settings: dict | None = None) -> np.ndarra
 
 
 def apply_contrast_sharpen(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
-    """Контраст + різкість: спочатку авто-контраст, потім різкість."""
-    result = apply_contrast(image, settings)
-    return apply_sharpen(result, settings)
+    """Контраст + різкість: власні відсотки та власна сила (квадрат 5)."""
+    result = pipeline.run_auto_contrast(
+        image,
+        percentile_low=_get(settings, "six_grid_contrast_sharpen_low", 5.0),
+        percentile_high=_get(settings, "six_grid_contrast_sharpen_high", 95.0),
+    )
+    return pipeline.run_sharpen(
+        result, strength=_get(settings, "six_grid_contrast_sharpen_strength", 0.4)
+    )
 
 
 def apply_blur_fix(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
@@ -70,7 +76,7 @@ def apply_autofix(image: np.ndarray, settings: dict | None = None) -> np.ndarray
     """Автофікс із контрастом six_grid_autofix_contrast та рештою налаштувань пайплайна."""
     result, _status, _log = pipeline.run_autofix(
         image,
-        sharpen_strength=_get(settings, "six_grid_sharpen_strength", 0.4),
+        sharpen_strength=_get(settings, "six_grid_autofix_sharpen_strength", 0.4),
         use_perspective=_get(settings, "auto_perspective", False),
         use_hdr=_get(settings, "hdr_in_autofix", True),
         autofix_contrast=_get(settings, "six_grid_autofix_contrast", 0.15),

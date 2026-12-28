@@ -113,6 +113,9 @@ DEFAULT_SIX_GRID_BLUR_CONTRAST_LOW = 5.0
 DEFAULT_SIX_GRID_BLUR_CONTRAST_HIGH = 95.0
 DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH = 0.7
 DEFAULT_SIX_GRID_AUTOFIX_CONTRAST = 0.15
+DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW = 5.0
+DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH = 95.0
+DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH = 0.4
 
 # Константи для вигляду
 DEFAULT_BACKGROUND_COLOR = "#E8E8E8"
@@ -137,6 +140,22 @@ def load(path=None) -> dict:
     after_crop_action = cfg.get("processing", "after_crop_action", fallback="").strip().lower()
     if after_crop_action not in {"autofix", "cropped_only"}:
         after_crop_action = "autofix" if auto_apply_autofix else "cropped_only"
+    # «Шість квадратів»: нові власні ключі квадратів 5–6 падають назад
+    # на старі спільні — старий ini читається без втрати значень користувача.
+    if six_grid:
+        _sg_contrast_low = six_grid.getfloat("contrast_low", fallback=DEFAULT_SIX_GRID_CONTRAST_LOW)
+        _sg_contrast_high = six_grid.getfloat("contrast_high", fallback=DEFAULT_SIX_GRID_CONTRAST_HIGH)
+        _sg_sharpen = six_grid.getfloat("sharpen_strength", fallback=DEFAULT_SIX_GRID_SHARPEN_STRENGTH)
+        _sg_cs_low = six_grid.getfloat("contrast_sharpen_low", fallback=_sg_contrast_low)
+        _sg_cs_high = six_grid.getfloat("contrast_sharpen_high", fallback=_sg_contrast_high)
+        _sg_autofix_sharpen = six_grid.getfloat("autofix_sharpen_strength", fallback=_sg_sharpen)
+    else:
+        _sg_contrast_low = DEFAULT_SIX_GRID_CONTRAST_LOW
+        _sg_contrast_high = DEFAULT_SIX_GRID_CONTRAST_HIGH
+        _sg_sharpen = DEFAULT_SIX_GRID_SHARPEN_STRENGTH
+        _sg_cs_low = DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW
+        _sg_cs_high = DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH
+        _sg_autofix_sharpen = DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH
 
     return {
         "default_mode":      cfg.get("general",    "default_mode",    fallback="auto"),
@@ -199,15 +218,18 @@ def load(path=None) -> dict:
         "universal_color_cast_enabled":    universal.getboolean("color_cast_enabled",    fallback=DEFAULT_UNIVERSAL_COLOR_CAST_ENABLED) if universal else DEFAULT_UNIVERSAL_COLOR_CAST_ENABLED,
         # Режим «шість квадратів» (окрема секція; відсутність секції сумісна зі старими INI)
         "six_grid_enabled":                 six_grid.getboolean("enabled",                 fallback=DEFAULT_SIX_GRID_ENABLED) if six_grid else DEFAULT_SIX_GRID_ENABLED,
-        "six_grid_sharpen_strength":        six_grid.getfloat("sharpen_strength",          fallback=DEFAULT_SIX_GRID_SHARPEN_STRENGTH) if six_grid else DEFAULT_SIX_GRID_SHARPEN_STRENGTH,
-        "six_grid_contrast_low":            six_grid.getfloat("contrast_low",              fallback=DEFAULT_SIX_GRID_CONTRAST_LOW) if six_grid else DEFAULT_SIX_GRID_CONTRAST_LOW,
-        "six_grid_contrast_high":           six_grid.getfloat("contrast_high",             fallback=DEFAULT_SIX_GRID_CONTRAST_HIGH) if six_grid else DEFAULT_SIX_GRID_CONTRAST_HIGH,
+        "six_grid_sharpen_strength":        _sg_sharpen,
+        "six_grid_contrast_low":            _sg_contrast_low,
+        "six_grid_contrast_high":           _sg_contrast_high,
+        "six_grid_contrast_sharpen_low":      _sg_cs_low,
+        "six_grid_contrast_sharpen_high":     _sg_cs_high,
         "six_grid_contrast_sharpen_strength": six_grid.getfloat("contrast_sharpen_strength", fallback=DEFAULT_SIX_GRID_CONTRAST_SHARPEN_STRENGTH) if six_grid else DEFAULT_SIX_GRID_CONTRAST_SHARPEN_STRENGTH,
         "six_grid_blur_highlight_strength": six_grid.getfloat("blur_highlight_strength",   fallback=DEFAULT_SIX_GRID_BLUR_HIGHLIGHT_STRENGTH) if six_grid else DEFAULT_SIX_GRID_BLUR_HIGHLIGHT_STRENGTH,
         "six_grid_blur_contrast_low":       six_grid.getfloat("blur_contrast_low",         fallback=DEFAULT_SIX_GRID_BLUR_CONTRAST_LOW) if six_grid else DEFAULT_SIX_GRID_BLUR_CONTRAST_LOW,
         "six_grid_blur_contrast_high":      six_grid.getfloat("blur_contrast_high",        fallback=DEFAULT_SIX_GRID_BLUR_CONTRAST_HIGH) if six_grid else DEFAULT_SIX_GRID_BLUR_CONTRAST_HIGH,
         "six_grid_blur_sharpen_strength":   six_grid.getfloat("blur_sharpen_strength",     fallback=DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH) if six_grid else DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH,
         "six_grid_autofix_contrast":        six_grid.getfloat("autofix_contrast",          fallback=DEFAULT_SIX_GRID_AUTOFIX_CONTRAST) if six_grid else DEFAULT_SIX_GRID_AUTOFIX_CONTRAST,
+        "six_grid_autofix_sharpen_strength": _sg_autofix_sharpen,
         "worker_threads": cfg.getint(
             "processing", "worker_threads",
             fallback=DEFAULT_WORKER_THREADS
@@ -332,6 +354,9 @@ def save(settings: dict, path=None):
         "blur_contrast_high": str(settings.get("six_grid_blur_contrast_high", DEFAULT_SIX_GRID_BLUR_CONTRAST_HIGH)),
         "blur_sharpen_strength": str(settings.get("six_grid_blur_sharpen_strength", DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH)),
         "autofix_contrast": str(settings.get("six_grid_autofix_contrast", DEFAULT_SIX_GRID_AUTOFIX_CONTRAST)),
+        "contrast_sharpen_low": str(settings.get("six_grid_contrast_sharpen_low", DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW)),
+        "contrast_sharpen_high": str(settings.get("six_grid_contrast_sharpen_high", DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH)),
+        "autofix_sharpen_strength": str(settings.get("six_grid_autofix_sharpen_strength", DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH)),
     }
 
     target = _get_path(path)

@@ -23,43 +23,72 @@ from gui.settings_constants import (
 )
 
 # (ключ налаштування, підпис, підказка, min, max, крок, десяткові, дефолт)
+# Кожен ключ належить рівно одному квадрату; спільних ключів між квадратами немає.
 _FIELDS = (
-    ("six_grid_sharpen_strength", "Різкість: сила",
-     "Сила різкості для варіанта «Різкість» та «Контраст + різкість».",
-     SHARPEN_MIN, SHARPEN_MAX, SHARPEN_STEP, SHARPEN_DECIMALS,
-     app_settings.DEFAULT_SIX_GRID_SHARPEN_STRENGTH),
-    ("six_grid_contrast_low", "Контраст: відсікання тіней (%)",
-     "Нижній відсоток для авто-контрасту (варіанти «Контраст», «Контраст + різкість» та «Для мутного» — у нього свої відсотки).",
+    ("six_grid_contrast_low", "Квадрат 2 — Контраст: відсікання тіней (%)",
+     "Нижній відсоток авто-контрасту лише для варіанта «Контраст».",
      PCT_LOW_MIN, PCT_LOW_MAX, PCT_LOW_STEP, PCT_LOW_DECIMALS,
      app_settings.DEFAULT_SIX_GRID_CONTRAST_LOW),
-    ("six_grid_contrast_high", "Контраст: відсікання світла (%)",
-     "Верхній відсоток для авто-контрасту.",
+    ("six_grid_contrast_high", "Квадрат 2 — Контраст: відсікання світла (%)",
+     "Верхній відсоток авто-контрасту лише для варіанта «Контраст».",
      PCT_HIGH_MIN, PCT_HIGH_MAX, PCT_HIGH_STEP, PCT_HIGH_DECIMALS,
      app_settings.DEFAULT_SIX_GRID_CONTRAST_HIGH),
-    ("six_grid_contrast_sharpen_strength", "Контраст + різкість: сила різкості",
-     "Сила різкості для варіанта «Контраст + різкість».",
+    ("six_grid_sharpen_strength", "Квадрат 3 — Різкість: сила",
+     "Сила різкості лише для варіанта «Різкість».",
      SHARPEN_MIN, SHARPEN_MAX, SHARPEN_STEP, SHARPEN_DECIMALS,
-     app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_STRENGTH),
-    ("six_grid_blur_highlight_strength", "Для мутного: висвітлення тіней",
+     app_settings.DEFAULT_SIX_GRID_SHARPEN_STRENGTH),
+    ("six_grid_blur_highlight_strength", "Квадрат 4 — Для мутного: висвітлення тіней",
      "Сила висвітлення тіней для експериментального варіанта «Для мутного».",
      SHADOW_MIN, SHADOW_MAX, SHADOW_STEP, SHADOW_DECIMALS,
      app_settings.DEFAULT_SIX_GRID_BLUR_HIGHLIGHT_STRENGTH),
-    ("six_grid_blur_contrast_low", "Для мутного: відсікання тіней (%)",
+    ("six_grid_blur_contrast_low", "Квадрат 4 — Для мутного: відсікання тіней (%)",
      "Нижній відсоток авто-контрасту для варіанта «Для мутного».",
      PCT_LOW_MIN, PCT_LOW_MAX, PCT_LOW_STEP, PCT_LOW_DECIMALS,
      app_settings.DEFAULT_SIX_GRID_BLUR_CONTRAST_LOW),
-    ("six_grid_blur_contrast_high", "Для мутного: відсікання світла (%)",
+    ("six_grid_blur_contrast_high", "Квадрат 4 — Для мутного: відсікання світла (%)",
      "Верхній відсоток авто-контрасту для варіанта «Для мутного».",
      PCT_HIGH_MIN, PCT_HIGH_MAX, PCT_HIGH_STEP, PCT_HIGH_DECIMALS,
      app_settings.DEFAULT_SIX_GRID_BLUR_CONTRAST_HIGH),
-    ("six_grid_blur_sharpen_strength", "Для мутного: сила різкості",
+    ("six_grid_blur_sharpen_strength", "Квадрат 4 — Для мутного: сила різкості",
      "Сила різкості для варіанта «Для мутного» (сильніша за звичайну).",
      SHARPEN_MIN, SHARPEN_MAX, SHARPEN_STEP, SHARPEN_DECIMALS,
      app_settings.DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH),
-    ("six_grid_autofix_contrast", "Автофікс: контраст",
+    ("six_grid_contrast_sharpen_low", "Квадрат 5 — Контраст + різкість: відсікання тіней (%)",
+     "Нижній відсоток авто-контрасту лише для варіанта «Контраст + різкість».",
+     PCT_LOW_MIN, PCT_LOW_MAX, PCT_LOW_STEP, PCT_LOW_DECIMALS,
+     app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW),
+    ("six_grid_contrast_sharpen_high", "Квадрат 5 — Контраст + різкість: відсікання світла (%)",
+     "Верхній відсоток авто-контрасту лише для варіанта «Контраст + різкість».",
+     PCT_HIGH_MIN, PCT_HIGH_MAX, PCT_HIGH_STEP, PCT_HIGH_DECIMALS,
+     app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH),
+    ("six_grid_contrast_sharpen_strength", "Квадрат 5 — Контраст + різкість: сила різкості",
+     "Сила різкості лише для варіанта «Контраст + різкість».",
+     SHARPEN_MIN, SHARPEN_MAX, SHARPEN_STEP, SHARPEN_DECIMALS,
+     app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_STRENGTH),
+    ("six_grid_autofix_contrast", "Квадрат 6 — Автофікс: контраст",
      "Контраст для варіанта «Автофікс».",
      AUTOFIX_CONTRAST_MIN, AUTOFIX_CONTRAST_MAX, AUTOFIX_CONTRAST_STEP,
      AUTOFIX_CONTRAST_DECIMALS, app_settings.DEFAULT_SIX_GRID_AUTOFIX_CONTRAST),
+    ("six_grid_autofix_sharpen_strength", "Квадрат 6 — Автофікс: сила різкості",
+     "Сила внутрішньої різкості лише для варіанта «Автофікс».",
+     SHARPEN_MIN, SHARPEN_MAX, SHARPEN_STEP, SHARPEN_DECIMALS,
+     app_settings.DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH),
+)
+
+# Групи полів по квадратах у порядку 1–6 (нумерація плану — лише для налаштувань).
+_GROUPS = (
+    ("Квадрат 1 — Оригінал", ()),
+    ("Квадрат 2 — Контраст", ("six_grid_contrast_low", "six_grid_contrast_high")),
+    ("Квадрат 3 — Різкість", ("six_grid_sharpen_strength",)),
+    ("Квадрат 4 — Для мутного", (
+        "six_grid_blur_highlight_strength", "six_grid_blur_contrast_low",
+        "six_grid_blur_contrast_high", "six_grid_blur_sharpen_strength",
+    )),
+    ("Квадрат 5 — Контраст + різкість", (
+        "six_grid_contrast_sharpen_low", "six_grid_contrast_sharpen_high",
+        "six_grid_contrast_sharpen_strength",
+    )),
+    ("Квадрат 6 — Автофікс", ("six_grid_autofix_contrast", "six_grid_autofix_sharpen_strength")),
 )
 
 
@@ -89,19 +118,33 @@ def build_six_grid_page(window) -> QWidget:
         "Експериментальний режим перегляду: шість квадратів замість звичного «До/Після»."
     )
     form.addRow(window._cb_six_grid_enabled)
+    layout.addLayout(form)
 
     window._six_grid_spins = {}
-    for key, label, tooltip, minimum, maximum, step, decimals, _default in _FIELDS:
-        spin = QDoubleSpinBox()
-        spin.setRange(minimum, maximum)
-        spin.setSingleStep(step)
-        spin.setDecimals(decimals)
-        spin.setMinimumWidth(SPINBOX_MIN_WIDTH)
-        spin.setToolTip(tooltip)
-        window._six_grid_spins[key] = spin
-        form.addRow(label, spin)
+    fields_by_key = {field[0]: field for field in _FIELDS}
+    for title, keys in _GROUPS:
+        group = QGroupBox(title)
+        group.setStyleSheet(GROUPBOX_STYLE)
+        group_layout = QVBoxLayout(group)
+        if not keys:
+            note = QLabel("Оригінал — без параметрів.")
+            note.setStyleSheet("color:#555; font-size:11px;")
+            group_layout.addWidget(note)
+        else:
+            group_form = QFormLayout()
+            for key in keys:
+                _k, label, tooltip, minimum, maximum, step, decimals, _default = fields_by_key[key]
+                spin = QDoubleSpinBox()
+                spin.setRange(minimum, maximum)
+                spin.setSingleStep(step)
+                spin.setDecimals(decimals)
+                spin.setMinimumWidth(SPINBOX_MIN_WIDTH)
+                spin.setToolTip(tooltip)
+                window._six_grid_spins[key] = spin
+                group_form.addRow(label, spin)
+            group_layout.addLayout(group_form)
+        layout.addWidget(group)
 
-    layout.addLayout(form)
     layout.addStretch()
     return box
 

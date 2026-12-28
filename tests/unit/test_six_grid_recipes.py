@@ -73,6 +73,81 @@ def test_variant_keys_match_functions():
     assert set(six_grid_recipes.VARIANT_KEYS) == set(six_grid_recipes.RECIPE_FUNCTIONS)
 
 
+def test_sharpen_ignores_other_squares_keys():
+    """Квадрат 3 читає лише свою силу: ключі квадратів 5–6 на нього не впливають."""
+    img = _image()
+    base = six_grid_recipes.build_variant("sharpen", img, {"six_grid_sharpen_strength": 0.7})
+    other = six_grid_recipes.build_variant("sharpen", img, {
+        "six_grid_sharpen_strength": 0.7,
+        "six_grid_contrast_sharpen_strength": 2.0,
+        "six_grid_autofix_sharpen_strength": 2.0,
+    })
+    assert np.array_equal(base, other)
+
+
+def test_contrast_ignores_contrast_sharpen_percents():
+    """Квадрат 2 не залежить від власних відсотків квадрата 5."""
+    img = _image()
+    shared = {"six_grid_contrast_low": 10.0, "six_grid_contrast_high": 90.0}
+    base = six_grid_recipes.build_variant("contrast", img, shared)
+    other = six_grid_recipes.build_variant("contrast", img, {
+        **shared,
+        "six_grid_contrast_sharpen_low": 40.0,
+        "six_grid_contrast_sharpen_high": 60.0,
+        "six_grid_contrast_sharpen_strength": 2.0,
+    })
+    assert np.array_equal(base, other)
+
+
+def test_contrast_sharpen_uses_own_keys_only():
+    """Квадрат 5: власні відсотки й ожилий ключ сили; спільні ключі ігноруються."""
+    img = _image()
+    own = {
+        "six_grid_contrast_sharpen_low": 10.0,
+        "six_grid_contrast_sharpen_high": 90.0,
+        "six_grid_contrast_sharpen_strength": 0.8,
+    }
+    base = six_grid_recipes.build_variant("contrast_sharpen", img, own)
+    with_shared_changed = six_grid_recipes.build_variant("contrast_sharpen", img, {
+        **own,
+        "six_grid_contrast_low": 45.0,
+        "six_grid_contrast_high": 55.0,
+        "six_grid_sharpen_strength": 2.0,
+    })
+    assert np.array_equal(base, with_shared_changed)
+    own_percents_changed = six_grid_recipes.build_variant("contrast_sharpen", img, {
+        **own, "six_grid_contrast_sharpen_low": 45.0, "six_grid_contrast_sharpen_high": 55.0,
+    })
+    assert not np.array_equal(base, own_percents_changed)
+    # Сила різкості на плоскому малюнку не видно — беремо шумне зображення.
+    rng = np.random.default_rng(1)
+    noisy = np.clip(img.astype(np.int16) + rng.integers(-25, 26, img.shape), 0, 255).astype(np.uint8)
+    wide = {"six_grid_contrast_sharpen_low": 0.0, "six_grid_contrast_sharpen_high": 100.0}
+    sharpened = six_grid_recipes.build_variant("contrast_sharpen", noisy, {
+        **wide, "six_grid_contrast_sharpen_strength": 1.5,
+    })
+    unsharpened = six_grid_recipes.build_variant("contrast_sharpen", noisy, {
+        **wide, "six_grid_contrast_sharpen_strength": 0.0,
+    })
+    assert not np.array_equal(sharpened, unsharpened)
+
+
+def test_autofix_uses_own_sharpen_strength(monkeypatch):
+    """Квадрат 6 бере силу різкості зі свого ключа, а не зі спільного квадрата 3."""
+    seen = {}
+
+    def _fake_run_autofix(image, **kwargs):
+        seen.update(kwargs)
+        return image.copy(), "ok", []
+
+    monkeypatch.setattr(six_grid_recipes.pipeline, "run_autofix", _fake_run_autofix)
+    six_grid_recipes.build_variant("autofix", _image(), {
+        "six_grid_sharpen_strength": 9.9,
+        "six_grid_autofix_sharpen_strength": 0.77,
+    })
+    assert seen["sharpen_strength"] == 0.77
+
+
 def test_unknown_key_raises():
     img = _image()
     try:
