@@ -10,6 +10,9 @@ from PyQt6.QtGui     import QPixmap, QImage, QPainter, QPen, QColor, QBrush, QCu
 import numpy as np
 import cv2
 
+from gui import preview_draw
+from gui.preview_draw import LINE_ALPHA, LINE_WIDTH, SHADOW_ALPHA, SHADOW_OFFSET
+
 # Константи для ImageLabel
 POINT_RADIUS = 12
 POINT_HIT_RADIUS_MULTIPLIER = 3
@@ -18,11 +21,7 @@ MIN_IMAGE_SIZE = 280
 IMAGE_MARGIN = 12
 FIT_PADDING = 24  # IMAGE_MARGIN * 2
 
-# Константи для малювання
-LINE_WIDTH = 2
-LINE_ALPHA = 200
-SHADOW_ALPHA = 80
-SHADOW_OFFSET = 2
+# Константи для малювання хендлів — у gui/preview_draw.py
 CORNER_COUNT = 4
 
 # Константи для кольорів точок
@@ -46,19 +45,12 @@ CROP_CURSOR_CORNER = 8
 CROP_CURSOR_LINE_WIDTH = 2
 
 # Константи для хендлів прямокутного кадрування (TODO2 крок 4)
-CROP_HANDLE_ARM_LENGTH = 20   # довжина "плеча" кутової дужки у widget-пікселях
-CROP_HANDLE_THICKNESS = 3     # товщина лінії дужки
 CROP_HANDLE_HIT_TOLERANCE = 14  # радіус зони влучання кліком біля кута (widget-пікселі)
-CROP_HANDLE_COLOR = QColor(255, 200, 0)  # насичений жовто-оранжевий
 CROP_MIN_SIZE_PX = 40         # мінімальний розмір сторони прямокутника (координати зображення)
 
 # Константи для хендлів перспективи-кружечків (TODO2 крок 5)
 PERSP_HANDLE_INSET_RATIO = 0.20   # зміщення кружечка всередину від кута (частка діагоналі до центру)
-PERSP_HANDLE_RADIUS = 9           # радіус кружечка у widget-пікселях
 PERSP_HANDLE_HIT_TOLERANCE = 10   # зона влучання кліком (widget-пікселі)
-PERSP_HANDLE_COLOR_LINKED = QColor(120, 200, 255)    # світло-блакитний — прив'язаний до рамки
-PERSP_HANDLE_COLOR_DETACHED = QColor(255, 90, 200)   # яскраво-рожевий — відв'язаний
-PERSP_HANDLE_FILL_ALPHA = 140     # прозорість заливки кружечка
 
 # Константи для PreviewPanel
 LAYOUT_SPACING = 8
@@ -599,106 +591,18 @@ class ImageLabel(QLabel):
         return cls._CROP_CURSOR
 
     def _draw_crop_handles(self, painter: QPainter) -> None:
-        """TODO2 крок 4.2: малює прямокутник кадрування та 4 кутові дужки-хендли.
-
-        Дужки у формі букви «Г» виходять з кожного кута всередину прямокутника
-        (напрямок обчислюється динамічно за напрямком до центру фігури).
-        """
-        # Пунктирна рамка по 4 сторонах
-        pen = QPen(QColor(255, 255, 255, LINE_ALPHA), LINE_WIDTH, Qt.PenStyle.DashLine)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for i in range(CORNER_COUNT):
-            d1 = self._img_to_widget(self._crop_rect[i])
-            d2 = self._img_to_widget(self._crop_rect[(i + 1) % CORNER_COUNT])
-            painter.drawLine(d1, d2)
-
-        # Центр прямокутника (у widget-координатах) — для напрямку дужок
-        pts = [self._img_to_widget(p) for p in self._crop_rect]
-        cx = sum(p.x() for p in pts) // CORNER_COUNT
-        cy = sum(p.y() for p in pts) // CORNER_COUNT
-
-        # Кутові дужки-хендли
-        for dp in pts:
-            # Напрямок до центру (нормалізований до ±1 по кожній осі)
-            dx = 1 if cx > dp.x() else -1
-            dy = 1 if cy > dp.y() else -1
-            # Тінь
-            painter.setPen(QPen(QColor(0, 0, 0, SHADOW_ALPHA), CROP_HANDLE_THICKNESS))
-            painter.drawLine(dp.x() + SHADOW_OFFSET, dp.y() + SHADOW_OFFSET,
-                             dp.x() + dx * CROP_HANDLE_ARM_LENGTH + SHADOW_OFFSET,
-                             dp.y() + SHADOW_OFFSET)
-            painter.drawLine(dp.x() + SHADOW_OFFSET, dp.y() + SHADOW_OFFSET,
-                             dp.x() + SHADOW_OFFSET,
-                             dp.y() + dy * CROP_HANDLE_ARM_LENGTH + SHADOW_OFFSET)
-            # Основний колір
-            painter.setPen(QPen(CROP_HANDLE_COLOR, CROP_HANDLE_THICKNESS))
-            painter.drawLine(dp.x(), dp.y(),
-                             dp.x() + dx * CROP_HANDLE_ARM_LENGTH, dp.y())
-            painter.drawLine(dp.x(), dp.y(),
-                             dp.x(), dp.y() + dy * CROP_HANDLE_ARM_LENGTH)
+        preview_draw.draw_crop_handles(painter, self._crop_rect, self._img_to_widget)
 
     def _draw_persp_handles(self, painter: QPainter) -> None:
-        """TODO2 крок 5.4: малює 4 кружечки-хендли перспективи.
-
-        Колір кружечка залежить від прапорця `_persp_detached[i]`:
-        LINKED (світло-блакитний) — ще слідує за рамкою,
-        DETACHED (яскраво-рожевий) — вже незалежний.
-        Без міток TL/TR/BR/BL; направляюча використовує лінію crop-рамки
-        для прив'язаних точок.
-        """
-        # Для прив'язаних кружечків направляюча проходить точно по лінії
-        # рамки кадрування, хоча сам центр кружечка залишається трохи
-        # всередині, щоб не перекриватися з кутовою дужкою crop.
-        guide_points = self._persp_guide_points()
-        guide_pen = QPen(
-            QColor(PERSP_HANDLE_COLOR_LINKED.red(),
-                   PERSP_HANDLE_COLOR_LINKED.green(),
-                   PERSP_HANDLE_COLOR_LINKED.blue(), LINE_ALPHA),
-            LINE_WIDTH,
-            Qt.PenStyle.DashLine,
+        preview_draw.draw_persp_handles(
+            painter, self._persp_points, self._persp_detached,
+            self._persp_guide_points(), self._img_to_widget,
         )
-        painter.setPen(guide_pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for i in range(CORNER_COUNT):
-            painter.drawLine(
-                guide_points[i], guide_points[(i + 1) % CORNER_COUNT]
-            )
-
-        for i, pt in enumerate(self._persp_points):
-            dp = self._img_to_widget(pt)
-            color = PERSP_HANDLE_COLOR_DETACHED if self._persp_detached[i] else PERSP_HANDLE_COLOR_LINKED
-            # Тінь
-            painter.setBrush(QBrush(QColor(0, 0, 0, SHADOW_ALPHA)))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawEllipse(dp.x() - PERSP_HANDLE_RADIUS + SHADOW_OFFSET,
-                                dp.y() - PERSP_HANDLE_RADIUS + SHADOW_OFFSET,
-                                PERSP_HANDLE_RADIUS * 2, PERSP_HANDLE_RADIUS * 2)
-            # Кружечок: напівпрозора заливка + білий контур
-            fill = QColor(color)
-            fill.setAlpha(PERSP_HANDLE_FILL_ALPHA)
-            painter.setBrush(QBrush(fill))
-            painter.setPen(QPen(QColor(255, 255, 255), LINE_WIDTH))
-            painter.drawEllipse(dp.x() - PERSP_HANDLE_RADIUS,
-                                dp.y() - PERSP_HANDLE_RADIUS,
-                                PERSP_HANDLE_RADIUS * 2, PERSP_HANDLE_RADIUS * 2)
 
     def _persp_guide_points(self) -> list[QPoint]:
-        """Повертає widget-точки перспективної направляючої.
-
-        Прив'язані точки малюються по кутах crop-рамки, а відв'язані — по
-        власних координатах. Так лінія збігається з рамкою до моменту, коли
-        користувач свідомо від'єднав конкретний перспективний кружечок.
-        """
-        if len(self._crop_rect) != CORNER_COUNT:
-            return [self._img_to_widget(point) for point in self._persp_points]
-        return [
-            self._img_to_widget(
-                self._crop_rect[i] if not self._persp_detached[i]
-                else self._persp_points[i]
-            )
-            for i in range(CORNER_COUNT)
-        ]
+        return preview_draw.persp_guide_points(
+            self._crop_rect, self._persp_points, self._persp_detached, self._img_to_widget,
+        )
 
     def _apply_crop_drag(self, img_pt: QPoint) -> None:
         """TODO2 крок 4.4: оновлює _crop_rect, зберігаючи прямокутну форму.
