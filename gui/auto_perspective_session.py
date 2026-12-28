@@ -117,6 +117,17 @@ def _on_detect_done(window, generation, base_reference, base_id, immediate, corn
     window._crop_detection_in_progress = False
     window._auto_persp_done_reference = base_reference
     window._auto_persp_done_base_id = base_id
+    try:
+        _apply_detect_result(window, base_reference, base_id, immediate, corners)
+    finally:
+        # Потік пошуку мусить зупинитись і бути прибраним: інакше вікно
+        # вважає себе зайнятим (_has_running_threads) і блокує кнопки,
+        # а закриття чекає «висячий» потік і мусить примусово.
+        crop_session.cleanup_detect_thread(window)
+        window._update_buttons()
+
+
+def _apply_detect_result(window, base_reference, base_id, immediate, corners) -> None:
     if window._base is not base_reference or id(window._base) != base_id:
         return  # зображення змінилося під час пошуку
     if getattr(window, "_auto_persp_cancelled", False):
@@ -138,3 +149,5 @@ def _on_detect_error(window, generation, message) -> None:
         return
     window._crop_detection_in_progress = False
     window._logger.warning("Авто-перспектива: помилка пошуку: %s", message)
+    crop_session.cleanup_detect_thread(window)
+    window._update_buttons()

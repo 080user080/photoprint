@@ -50,9 +50,21 @@ class _FakeThread:
         self.started = _FakeSignal()
         self.finished = _FakeSignal()
         self.start_called = False
+        self.quit_called = False
+        self.running = True
 
     def start(self):
         self.start_called = True
+
+    def isRunning(self):
+        return self.running
+
+    def quit(self):
+        self.quit_called = True
+        self.running = False
+
+    def wait(self, ms):
+        return True
 
     def deleteLater(self):
         pass
@@ -69,6 +81,9 @@ class _FakeWorker:
 
     def run(self):
         return self.func()
+
+    def deleteLater(self):
+        pass
 
 
 def _make_window(qapp):
@@ -98,6 +113,9 @@ def _make_window(qapp):
     statuses = []
     w._set_status = lambda msg: statuses.append(msg)
     w._statuses = statuses
+    button_updates = []
+    w._update_buttons = lambda: button_updates.append(True)
+    w._button_updates = button_updates
     return w
 
 
@@ -372,6 +390,30 @@ class TestDetectDone:
         aps._on_detect_done(*args)
         assert w._crop_detection_in_progress is False
 
+    def test_done_stops_thread_and_updates_buttons(self, qapp, monkeypatch):
+        # Регресія: потік пошуку мусить зупинитись і бути прибраним —
+        # інакше вікно вважає себе зайнятим і блокує кнопки
+        w, args = self._prepare(qapp, monkeypatch, True, None)
+        thread = _FakeThread()
+        worker = _FakeWorker(lambda: None)
+        w._crop_detect_thread = thread
+        w._crop_detect_worker = worker
+        aps._on_detect_done(*args)
+        assert thread.quit_called is True
+        assert w._crop_detect_thread is None
+        assert w._crop_detect_worker is None
+        assert w._button_updates == [True]
+
+    def test_stale_generation_does_not_stop_new_thread(self, qapp, monkeypatch):
+        w, args = self._prepare(qapp, monkeypatch, True, None)
+        w._auto_persp_generation = 2
+        thread = _FakeThread()
+        w._crop_detect_thread = thread
+        aps._on_detect_done(*args)
+        assert thread.quit_called is False
+        assert w._crop_detect_thread is thread
+        assert w._button_updates == []
+
 
 # ---------------------------------------------------------------------------
 # _start_detection / _on_detect_error
@@ -433,6 +475,18 @@ class TestStartDetection:
         assert w._crop_detection_in_progress is False
         assert len(warnings) == 1
         assert "boom" in warnings[0]
+
+    def test_error_stops_thread_and_updates_buttons(self, qapp):
+        w = _make_window(qapp)
+        warnings = []
+        w._logger = type("L", (), {"warning": lambda self, msg, *a: warnings.append(msg)})()
+        thread = _FakeThread()
+        w._crop_detect_thread = thread
+        w._auto_persp_generation = 1
+        aps._on_detect_error(w, 1, "boom")
+        assert thread.quit_called is True
+        assert w._crop_detect_thread is None
+        assert w._button_updates == [True]
 
     def test_error_stale_generation_ignored(self, qapp):
         w = _make_window(qapp)
