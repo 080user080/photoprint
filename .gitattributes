@@ -1,0 +1,2 @@
+# .bat must be CRLF on disk, otherwise cmd.exe misparses lines.
+*.bat text eol=crlf
