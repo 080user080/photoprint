@@ -143,7 +143,7 @@ class TestOnCropSessionRequested:
         calls = []
         w._preview = type("P", (), {
             "_before": type("B", (), {
-                "set_crop_rect": lambda self, pts: calls.append(pts),
+                "set_crop_rect": lambda self, pts, allow_outside=False: calls.append(pts),
                 "set_crop_ready": lambda self, ready: None,
             })(),
         })()
@@ -168,7 +168,7 @@ class TestOnCropSessionRequested:
         calls = []
         w._preview = type("P", (), {
             "_before": type("B", (), {
-                "set_crop_rect": lambda self, pts: calls.append(pts),
+                "set_crop_rect": lambda self, pts, allow_outside=False: calls.append(pts),
                 "set_crop_ready": lambda self, ready: None,
             })(),
         })()
@@ -248,7 +248,7 @@ class TestCropSource:
         shown = []
         w._preview = type("P", (), {
             "_before": type("B", (), {
-                "set_crop_rect": lambda self, pts: None,
+                "set_crop_rect": lambda self, pts, allow_outside=False: None,
                 "set_crop_ready": lambda self, ready: None,
             })(),
             "set_before": lambda self, img: shown.append(img),
@@ -274,7 +274,7 @@ class TestCropSource:
         calls = []
         w._preview = type("P", (), {
             "_before": type("B", (), {
-                "set_crop_rect": lambda self, pts: calls.append(pts),
+                "set_crop_rect": lambda self, pts, allow_outside=False: calls.append(pts),
                 "set_crop_ready": lambda self, ready: None,
             })(),
             "set_before": lambda self, img: None,

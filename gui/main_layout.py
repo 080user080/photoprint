@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QRadioButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from gui import six_grid_session
+from gui import auto_perspective_session, six_grid_session
 from gui.controls import ControlsPanel
 from gui.preview import PreviewPanel
 from gui.queue_view import QueueView
@@ -176,9 +176,18 @@ def build_preview_panel(window):
     window._preview.perspective_points_changed.connect(window._on_persp_pts_light)
     window._preview.perspective_points_released.connect(window._on_persp_pts_heavy)
     window._preview.crop_session_requested.connect(window._on_crop_session_requested)
+    window._preview.crop_session_requested.connect(
+        lambda: auto_perspective_session.maybe_start_detect(window)
+    )
     window._preview.crop_session_committed.connect(window._on_crop_session_committed)
     window._preview.crop_rect_released.connect(window._on_crop_preview_changed)
     window._preview.persp_points_changed_hover.connect(window._on_crop_preview_changed)
+    window._preview.auto_contour_clicked.connect(
+        lambda pts: auto_perspective_session.on_contour_clicked(window, pts)
+    )
+    window._preview.auto_contour_cancelled.connect(
+        lambda: auto_perspective_session.on_contour_cancelled(window)
+    )
 
     window._progress = QProgressBar()
     window._progress.setVisible(False)
@@ -343,8 +352,11 @@ def build_controls_panel(window, center):
     window._controls.auto_brightness_clicked.connect(window._do_auto_brightness)
     window._controls.auto_contrast_clicked.connect(window._do_auto_contrast)
     window._controls.auto_sharpen_clicked.connect(window._do_auto_sharpen)
-    window._controls.perspective_auto_clicked.connect(window._do_persp_auto)
-    window._controls.perspective_manual_clicked.connect(window._do_persp_manual)
+    window._controls.perspective_auto_clicked.connect(
+        lambda: auto_perspective_session.on_auto_button(window)
+    )
+    # «Ручна перспектива» відв'язана: новий потік працює через crop-інструмент
+    # (план авто_перспектива.md, Крок 5). Метод і кнопку не видаляємо.
     window._controls.perspective_reset_clicked.connect(window._do_persp_reset)
     window._controls.reset_all_clicked.connect(window._do_reset_all)
 

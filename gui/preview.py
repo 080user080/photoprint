@@ -243,6 +243,10 @@ class ImageLabel(QLabel):
         """Поточний контур (координати зображення) або порожній список."""
         return self._auto_contour.get()
 
+    def has_active_crop_session(self) -> bool:
+        """Чи активна crop-сесія поточного зображення (рамка запитувалась)."""
+        return self._crop_rect_requested_for_current_image
+
     def set_perspective_points_detached(self, points: list[QPoint]) -> None:
         """Ставить кружечки перспективи одразу відв'язаними від рамки.
 
@@ -811,6 +815,8 @@ class PreviewPanel(QWidget):
     crop_session_committed = pyqtSignal()  # TODO2 крок 6.4: проксі-сигнал коміту hover-сесії
     crop_rect_released = pyqtSignal(list)
     persp_points_changed_hover = pyqtSignal(list)
+    auto_contour_clicked = pyqtSignal(list)       # клік усередині контуру авто-перспективи
+    auto_contour_cancelled = pyqtSignal()         # контур скасовано ручною дією
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -837,6 +843,8 @@ class PreviewPanel(QWidget):
         self._before.crop_session_committed.connect(self.crop_session_committed)
         self._before.crop_rect_released.connect(self.crop_rect_released)
         self._before.persp_points_changed_hover.connect(self.persp_points_changed_hover)
+        self._before.auto_contour_clicked.connect(self.auto_contour_clicked)
+        self._before.auto_contour_cancelled.connect(self.auto_contour_cancelled)
         left.addWidget(self._lbl_before)
         left.addWidget(self._before)
 

@@ -65,19 +65,22 @@ def _display_image(window, source):
     return orig if orig is not None else source
 
 
-def _set_frame(window, source, corners_full) -> None:
+def _set_frame(window, source, corners_full, allow_outside: bool = False) -> None:
     """Ставить рамку на панелі «До»: кути у просторі джерела → простір «До».
 
     Коли розміри джерела й оригіналу збігаються (autofix змінює лише
     пікселі) — перенесення тотожне. Коли відрізняються (warp перспективи,
     попередній crop) — пропорційний перенос, зразок `show_perspective_points`.
+    `allow_outside=True` — шлях авто-перспективи: кути можуть трохи виходити
+    за фото в межах запасу кружечків.
     """
     display = _display_image(window, source)
     display_corners = preview_points.scale_corners_between_spaces(
         corners_full, source.shape, display.shape
     )
     window._preview._before.set_crop_rect(
-        preview_points.corners_to_preview_pts(display_corners, display)
+        preview_points.corners_to_preview_pts(display_corners, display),
+        allow_outside=allow_outside,
     )
 
 
