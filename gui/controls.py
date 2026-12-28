@@ -5,9 +5,11 @@
 from typing import Optional, Dict, Any
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QSlider, QPushButton, QCheckBox
+    QPushButton, QCheckBox
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import pyqtSignal
+
+from gui.slider_line import SliderLine
 
 # Константи для слайдерів
 SLIDER_SCALE = 100
@@ -46,10 +48,7 @@ class _SliderRow(QWidget):
 
     def __init__(self, label: str, min_val: float, max_val: float, default: float, show_auto: bool = False, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self._min = min_val
-        self._max = max_val
         self._default = default
-        self._scale = SLIDER_SCALE
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -59,12 +58,10 @@ class _SliderRow(QWidget):
         lbl.setFixedWidth(LABEL_WIDTH)
         lbl.setStyleSheet("color: #111111; font-size: 13px;")
 
-        self._slider = QSlider(Qt.Orientation.Horizontal)
-        self._slider.setRange(int(min_val * self._scale), int(max_val * self._scale))
-        self._slider.setValue(int(default * self._scale))
-        self._slider.valueChanged.connect(self._on_change)
-        self._slider.sliderPressed.connect(self.pressed.emit)
-        self._slider.sliderReleased.connect(self.released.emit)
+        self._slider = SliderLine(min_val, max_val, default, SLIDER_SCALE)
+        self._slider.changed.connect(self._on_change)
+        self._slider.pressed.connect(self.pressed.emit)
+        self._slider.released.connect(self.released.emit)
 
         self._val_lbl = QLabel(f"{default:.2f}")
         self._val_lbl.setFixedWidth(VALUE_LABEL_WIDTH)
@@ -85,21 +82,16 @@ class _SliderRow(QWidget):
             btn.clicked.connect(self.auto_clicked)
             layout.addWidget(btn)
 
-    def _on_change(self, raw: int) -> None:
-        v = raw / self._scale
+    def _on_change(self, v: float) -> None:
         self._val_lbl.setText(f"{v:.2f}")
         self.changed.emit(v)
 
     def value(self) -> float:
-        return self._slider.value() / self._scale
+        return self._slider.value()
 
     def set_value(self, v: float, silent: bool = False) -> None:
-        if silent:
-            self._slider.blockSignals(True)
-        self._slider.setValue(int(v * self._scale))
-        self._val_lbl.setText(f"{v:.2f}")
-        if silent:
-            self._slider.blockSignals(False)
+        self._slider.set_value(v, silent=silent)
+        self._val_lbl.setText(f"{self.value():.2f}")
 
     def reset(self) -> None:
         self.set_value(self._default, silent=True)
@@ -160,6 +152,8 @@ class ControlsPanel(QWidget):
         self._contrast = _SliderRow("Контраст", CONTRAST_MIN, CONTRAST_MAX, CONTRAST_DEFAULT, show_auto=True)
         self._contrast.setObjectName("slider_contrast")
         self._contrast.changed.connect(self._emit)
+        self._contrast.pressed.connect(self.slider_pressed.emit)
+        self._contrast.released.connect(self.slider_released.emit)
         self._contrast.auto_clicked.connect(self.auto_contrast_clicked)
         row1.addWidget(self._contrast)
 

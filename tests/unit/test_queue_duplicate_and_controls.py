@@ -54,15 +54,21 @@ def test_add_files_duplicate_normalized_variant(qapp, tmp_path):
 
 def test_slider_pressed_released_signals(qapp):
     from gui.controls import ControlsPanel
+    from PyQt6.QtCore import Qt, QPoint
+    from PyQt6.QtTest import QTest
 
     panel = ControlsPanel()
+    panel.resize(1200, 160)
+    panel.show()
+    qapp.processEvents()
     pressed, released = [], []
     panel.slider_pressed.connect(lambda: pressed.append(1))
     panel.slider_released.connect(lambda: released.append(1))
 
     slider = panel._brightness._slider
-    slider.sliderPressed.emit()
-    slider.sliderReleased.emit()
+    pos = slider.rect().center()
+    QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=pos)
+    QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=pos)
 
     assert pressed == [1]
     assert released == [1]
