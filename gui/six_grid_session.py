@@ -61,14 +61,9 @@ def _variant_vals(window, key: str, base_vals: dict) -> dict:
 
 
 # Ім'я extras-обробки → метод панелі, що ставить повзунок мовчки (без сигналу).
-_PANEL_SETTERS = {
-    "shadow_highlight": "set_shadow_highlight",
-    "brightness": "set_brightness",
-    "contrast": "set_contrast",
-    "sharpen_strength": "set_sharpen",
-    "hdr_strength": "set_hdr",
-    "grayscale": "set_grayscale",
-}
+_PANEL_SETTERS = {"shadow_highlight": "set_shadow_highlight", "brightness": "set_brightness",
+                  "contrast": "set_contrast", "sharpen_strength": "set_sharpen",
+                  "hdr_strength": "set_hdr", "grayscale": "set_grayscale"}
 
 
 def _apply_extras_to_controls(window, key: str):
