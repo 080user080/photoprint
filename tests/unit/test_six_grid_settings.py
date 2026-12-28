@@ -106,6 +106,53 @@ def test_settings_window_apply_then_collect(qapp):
     assert window._collect_settings()["six_grid_sharpen_strength"] == pytest.approx(0.66)
 
 
+def test_extras_widgets_for_five_variants(qapp):
+    """Кожен квадрат 2–6 має набір extras: 6 обробок, у Ч/Б спіну немає."""
+    window = _FakeWindow()
+    _keep = build_six_grid_page(window)
+    assert set(window._six_grid_extra_widgets) == {
+        "contrast", "sharpen", "blur", "contrast_sharpen", "autofix",
+    }
+    for widgets in window._six_grid_extra_widgets.values():
+        assert set(widgets) == {
+            "shadow_highlight", "brightness", "contrast",
+            "sharpen_strength", "hdr_strength", "grayscale",
+        }
+        assert widgets["grayscale"][1] is None
+        assert widgets["brightness"][1] is not None
+
+
+def test_extras_apply_collect_roundtrip(qapp):
+    window = _FakeWindow()
+    _keep = build_six_grid_page(window)
+    apply_six_grid(window, {
+        "six_grid_sharpen_extras": "brightness=0.3;grayscale=1",
+        "six_grid_blur_extras": "hdr_strength=0.5",
+    })
+    sharpen_widgets = window._six_grid_extra_widgets["sharpen"]
+    assert sharpen_widgets["brightness"][0].isChecked() is True
+    assert sharpen_widgets["brightness"][1].value() == pytest.approx(0.3)
+    assert sharpen_widgets["grayscale"][0].isChecked() is True
+    assert sharpen_widgets["contrast"][0].isChecked() is False
+
+    collected = collect_six_grid(window)
+    assert collected["six_grid_sharpen_extras"] == "brightness=0.3;grayscale=1"
+    assert collected["six_grid_blur_extras"] == "hdr_strength=0.5"
+    # Решта варіантів без extras — порожні рядки
+    assert collected["six_grid_contrast_extras"] == ""
+
+
+def test_extras_user_toggles_collected(qapp):
+    """Прапорці, виставлені користувачем, потрапляють у collect."""
+    window = _FakeWindow()
+    _keep = build_six_grid_page(window)
+    apply_six_grid(window, {})
+    widgets = window._six_grid_extra_widgets["autofix"]
+    widgets["contrast"][0].setChecked(True)
+    widgets["contrast"][1].setValue(-0.2)
+    assert collect_six_grid(window)["six_grid_autofix_extras"] == "contrast=-0.2"
+
+
 def test_roundtrip_via_ini(qapp):
     fd, path = tempfile.mkstemp(suffix=".ini")
     os.close(fd)

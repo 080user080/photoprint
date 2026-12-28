@@ -25,7 +25,7 @@ EXTRA_NAMES = (
 
 # Діапазони значень панелі інструментів (gui/controls.py) — власник чисел тут,
 # щоб чиста логіка клампила без залежності від GUI.
-_RANGES = {
+RANGES = {
     "shadow_highlight": (0.0, 2.0),
     "brightness": (-1.0, 1.0),
     "contrast": (-1.0, 1.0),
@@ -35,7 +35,7 @@ _RANGES = {
 
 
 def _clamp(name: str, value: float) -> float:
-    low, high = _RANGES[name]
+    low, high = RANGES[name]
     return max(low, min(high, value))
 
 

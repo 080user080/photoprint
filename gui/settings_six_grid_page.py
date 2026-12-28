@@ -15,12 +15,17 @@ from PyQt6.QtWidgets import (
 from config import app_settings
 from gui.settings_constants import (
     AUTOFIX_CONTRAST_DECIMALS, AUTOFIX_CONTRAST_MAX, AUTOFIX_CONTRAST_MIN,
-    AUTOFIX_CONTRAST_STEP, GROUPBOX_STYLE, PCT_HIGH_DECIMALS, PCT_HIGH_MAX,
+    AUTOFIX_CONTRAST_STEP, GROUPBOX_STYLE, HDR_DECIMALS, HDR_MAX, HDR_MIN,
+    HDR_STEP, PCT_HIGH_DECIMALS, PCT_HIGH_MAX,
     PCT_HIGH_MIN, PCT_HIGH_STEP, PCT_LOW_DECIMALS, PCT_LOW_MAX, PCT_LOW_MIN,
     PCT_LOW_STEP, SHADOW_DECIMALS, SHADOW_MAX, SHADOW_MIN, SHADOW_STEP,
     SHARPEN_DECIMALS, SHARPEN_MAX, SHARPEN_MIN, SHARPEN_STEP,
-    SPINBOX_MIN_WIDTH,
+    SPINBOX_MIN_WIDTH, UNIVERSAL_BRIGHTNESS_DECIMALS, UNIVERSAL_BRIGHTNESS_MAX,
+    UNIVERSAL_BRIGHTNESS_MIN, UNIVERSAL_BRIGHTNESS_STEP,
+    UNIVERSAL_CONTRAST_DECIMALS, UNIVERSAL_CONTRAST_MAX,
+    UNIVERSAL_CONTRAST_MIN, UNIVERSAL_CONTRAST_STEP,
 )
+from processing import six_grid_extras
 
 # (ключ налаштування, підпис, підказка, min, max, крок, десяткові, дефолт)
 # Кожен ключ належить рівно одному квадрату; спільних ключів між квадратами немає.
@@ -91,6 +96,29 @@ _GROUPS = (
     ("Квадрат 6 — Автофікс", ("six_grid_autofix_contrast", "six_grid_autofix_sharpen_strength")),
 )
 
+# Заголовок групи квадрата → ключ варіанта рецепта (extras належать варіанту).
+_VARIANT_BY_TITLE = {
+    "Квадрат 2 — Контраст": "contrast",
+    "Квадрат 3 — Різкість": "sharpen",
+    "Квадрат 4 — Для мутного": "blur",
+    "Квадрат 5 — Контраст + різкість": "contrast_sharpen",
+    "Квадрат 6 — Автофікс": "autofix",
+}
+
+# Додаткові обробки поверх рецепта — ті самі повзунки панелі інструментів
+# (gui/controls.py). (ім'я, підпис, min, max, крок, десяткові, дефолт спіну);
+# grayscale — без значення, min/max = None.
+_EXTRA_FIELDS = (
+    ("shadow_highlight", "Тіні", SHADOW_MIN, SHADOW_MAX, SHADOW_STEP, SHADOW_DECIMALS, 0.0),
+    ("brightness", "Яскравість", UNIVERSAL_BRIGHTNESS_MIN, UNIVERSAL_BRIGHTNESS_MAX,
+     UNIVERSAL_BRIGHTNESS_STEP, UNIVERSAL_BRIGHTNESS_DECIMALS, 0.0),
+    ("contrast", "Контраст", UNIVERSAL_CONTRAST_MIN, UNIVERSAL_CONTRAST_MAX,
+     UNIVERSAL_CONTRAST_STEP, UNIVERSAL_CONTRAST_DECIMALS, 0.0),
+    ("sharpen_strength", "Різкість", SHARPEN_MIN, SHARPEN_MAX, SHARPEN_STEP, SHARPEN_DECIMALS, 0.4),
+    ("hdr_strength", "HDR", HDR_MIN, HDR_MAX, HDR_STEP, HDR_DECIMALS, 0.0),
+    ("grayscale", "Чорно-білий", None, None, None, None, None),
+)
+
 
 def build_six_grid_page(window) -> QWidget:
     """Сторінка «Шість квадратів»: прапорець режиму та параметри варіантів.
@@ -123,6 +151,7 @@ def build_six_grid_page(window) -> QWidget:
     layout.addLayout(form)
 
     window._six_grid_spins = {}
+    window._six_grid_extra_widgets = {}
     fields_by_key = {field[0]: field for field in _FIELDS}
     for title, keys in _GROUPS:
         group = QGroupBox(title)
@@ -145,6 +174,34 @@ def build_six_grid_page(window) -> QWidget:
                 window._six_grid_spins[key] = spin
                 group_form.addRow(label, spin)
             group_layout.addLayout(group_form)
+            variant = _VARIANT_BY_TITLE.get(title)
+            if variant is not None:
+                note = QLabel("Додаткові обробки поверх рецепта (необов'язково):")
+                note.setStyleSheet("color:#555; font-size:11px; margin-top:4px;")
+                group_layout.addWidget(note)
+                extra_form = QFormLayout()
+                widgets = {}
+                for name, label, minimum, maximum, step, decimals, default in _EXTRA_FIELDS:
+                    cb = QCheckBox(label)
+                    cb.setToolTip(
+                        "Увімкнена обробка застосовується поверх рецепта цього квадрата "
+                        "із цим значенням — замість поточного повзунка програми."
+                    )
+                    spin = None
+                    if minimum is not None:
+                        spin = QDoubleSpinBox()
+                        spin.setRange(minimum, maximum)
+                        spin.setSingleStep(step)
+                        spin.setDecimals(decimals)
+                        spin.setMinimumWidth(SPINBOX_MIN_WIDTH)
+                        spin.setValue(default)
+                    widgets[name] = (cb, spin)
+                    if spin is not None:
+                        extra_form.addRow(cb, spin)
+                    else:
+                        extra_form.addRow(cb)
+                window._six_grid_extra_widgets[variant] = widgets
+                group_layout.addLayout(extra_form)
         layout.addWidget(group)
 
     layout.addStretch()
@@ -158,6 +215,12 @@ def apply_six_grid(window, s: dict):
     )
     for key, _label, _tip, _mn, _mx, _step, _dec, default in _FIELDS:
         window._six_grid_spins[key].setValue(float(s.get(key, default)))
+    for variant, widgets in window._six_grid_extra_widgets.items():
+        extras = six_grid_extras.parse_extras(s.get(f"six_grid_{variant}_extras", ""))
+        for name, (cb, spin) in widgets.items():
+            cb.setChecked(name in extras)
+            if spin is not None and name in extras:
+                spin.setValue(float(extras[name]))
 
 
 def collect_six_grid(window) -> dict:
@@ -165,4 +228,10 @@ def collect_six_grid(window) -> dict:
     result = {"six_grid_enabled": window._cb_six_grid_enabled.isChecked()}
     for key, _label, _tip, _mn, _mx, _step, _dec, _default in _FIELDS:
         result[key] = window._six_grid_spins[key].value()
+    for variant, widgets in window._six_grid_extra_widgets.items():
+        values = {}
+        for name, (cb, spin) in widgets.items():
+            if cb.isChecked():
+                values[name] = True if spin is None else spin.value()
+        result[f"six_grid_{variant}_extras"] = six_grid_extras.format_extras(values)
     return result
