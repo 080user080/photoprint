@@ -21,13 +21,21 @@ CORNER_REFINE_EPS = 0.01
 # Гейт «рівний кадр»: стандартне відхилення аналізованої ч-б копії нижче
 # цього — у кадрі немає жодної структури, шукати дорого й марно.
 FLAT_STD_THRESHOLD = 5.0
-# Мінімальний середній контраст (у рівнях сірого) вздовж кожної сторони
-# кандидата: справжня межа документа дає перехід на всіх чотирьох сторонах,
-# випадкова фігура на фото — лише на частині.
+# Мінімальний контраст (у рівнях сірого) вимірюваної сторони кандидата.
 EVIDENCE_MIN_SIDE = 12.0
 # Кандидат за доказом країв замінює основний результат, лише якщо його
-# найслабша сторона суттєво сильніша за найслабшу сторону основного.
+# найслабша вимірювана сторона суттєво сильніша за найслабшу вимірювану
+# сторону основного.
 EVIDENCE_BETTER_RATIO = 1.4
+# Документ великим планом (≥2 сторони впираються в край кадру) часто знімають
+# на фоні подібного відтінку — контраст меж слабкий, але межа є. Для таких
+# кадрів поріг нижчий.
+CLOSEUP_MIN_SIDE = 2.5
+CLOSEUP_BORDER_SIDES = 2
+# Якщо основний результат — документ великим планом, а знайдений дрібний
+# кандидат займає менше половини його площі, це «привид» (наприклад, печатка
+# на сторінці): лишаємо великий контур.
+CLOSEUP_AREA_PREFERENCE = 0.5
 
 
 def find_perspective_corners(image: np.ndarray, filename: str | None = None) -> np.ndarray | None:
@@ -72,45 +80,77 @@ def _analysis_gray(image: np.ndarray) -> tuple[np.ndarray, float]:
     return cv2.GaussianBlur(gray, (3, 3), 0), scale
 
 
-def _side_contrasts(gray: np.ndarray, pts: np.ndarray, samples: int = 24) -> list[float]:
-    """Середній |всередині − зовні| вздовж кожної сторони квадрилатераля.
+def _side_contrasts(gray: np.ndarray, pts: np.ndarray, samples: int = 24) -> list[tuple[float, bool]]:
+    """|всередині − зовні| вздовж кожної сторони квадрилатераля.
+
+    Повертає список `(контраст, вимірювана)` для чотирьох сторін. Сторона
+    не вимірюється, якщо хоча б одна з двох пар точок (всередині/зовні)
+    виходить за межі зображення — так буває, коли межа документа впирається
+    у край кадру; таку сторону не можна оскаржити як «без контрасту».
 
     Зсув від сторони — 1.2% її довжини (мін. 2 px), відбір точок — по
     центральних 76% сторони, щоб кути й сусідні структури не впливали.
     """
     ordered = perspective._order_points(np.asarray(pts, dtype=np.float32))
     h, w = gray.shape[:2]
-    contrasts = []
+    contrasts: list[tuple[float, bool]] = []
     for i in range(4):
         p1, p2 = ordered[i], ordered[(i + 1) % 4]
         direction = p2 - p1
         length = float(np.linalg.norm(direction))
         if length < 2:
-            contrasts.append(0.0)
+            contrasts.append((0.0, False))
             continue
         normal = np.array([-direction[1], direction[0]], dtype=np.float64) / length
         if np.dot(ordered.mean(axis=0) - (p1 + p2) / 2, normal) < 0:
             normal = -normal
         offset = max(2.0, 0.012 * length)
         values = []
+        measurable = True
         for t in np.linspace(0.12, 0.88, samples):
             point = p1 + t * direction
             inside = point + normal * offset
             outside = point - normal * offset
             xi, yi = int(round(inside[0])), int(round(inside[1]))
             xo, yo = int(round(outside[0])), int(round(outside[1]))
-            if 0 <= xi < w and 0 <= yi < h and 0 <= xo < w and 0 <= yo < h:
-                values.append(abs(float(gray[yi, xi]) - float(gray[yo, xo])))
-        contrasts.append(float(np.mean(values)) if values else 0.0)
+            if not (0 <= xi < w and 0 <= yi < h and 0 <= xo < w and 0 <= yo < h):
+                measurable = False
+                continue
+            values.append(abs(float(gray[yi, xi]) - float(gray[yo, xo])))
+        contrasts.append((float(np.mean(values)) if values else 0.0, measurable))
     return contrasts
 
 
+def _quad_stats(gray: np.ndarray, pts: np.ndarray, scale: float) -> dict:
+    """Показники кандидата в просторі аналізу: контраст сторін і площа."""
+    scaled = np.asarray(pts, dtype=np.float32) * scale
+    contrasts = _side_contrasts(gray, scaled)
+    measured = [value for value, ok in contrasts if ok]
+    h, w = gray.shape[:2]
+    ordered = perspective._order_points(scaled)
+    return {
+        "min": min(measured) if measured else None,
+        "mean": float(np.mean(measured)) if measured else None,
+        "border_sides": sum(1 for _, ok in contrasts if not ok),
+        "area_ratio": float(cv2.contourArea(ordered)) / float(h * w),
+    }
+
+
+def _is_usable(stats: dict) -> bool:
+    """Чи можна довіряти контрасту сторін цього кандидата."""
+    if stats["min"] is None:
+        return False
+    closeup = stats["border_sides"] >= CLOSEUP_BORDER_SIDES
+    threshold = CLOSEUP_MIN_SIDE if closeup else EVIDENCE_MIN_SIDE
+    return stats["min"] >= threshold
+
+
 def _find_by_side_evidence(gray: np.ndarray, scale: float) -> np.ndarray | None:
-    """Кандидат із найсильнішою найслабшою стороною (у координатах `image`).
+    """Кандидат із найсильнішою найслабшою вимірюваною стороною (у `image`).
 
     Перебирає ті самі методи, що й основний детектор, але вибирає не за
-    скорингом із штрафом за не-90° кути, а за контрастом усіх чотирьох
-    сторін — трапеція документа перемагає прямокутну «рамку».
+    скорингом із штрафом за не-90° кути, а за контрастом сторін — трапеція
+    документа перемагає прямокутну «рамку».
     """
     clahe_gray = perspective._apply_clahe(gray)
     methods = [
@@ -135,8 +175,10 @@ def _find_by_side_evidence(gray: np.ndarray, scale: float) -> np.ndarray | None:
                 continue
         except Exception:
             continue
-        contrasts = _side_contrasts(gray, candidate)
-        key = (min(contrasts), float(np.mean(contrasts)))
+        stats = _quad_stats(gray, candidate, 1.0)
+        if stats["min"] is None:
+            continue
+        key = (stats["min"], stats["mean"])
         if best_key is None or key > best_key:
             best_key, best_pts = key, np.asarray(candidate, dtype=np.float32) / scale
     return best_pts
@@ -147,30 +189,29 @@ def _choose_corners(
 ) -> np.ndarray | None:
     """Обирає між основним результатом і кандидатом за доказом країв.
 
-    Основний результат відкидається, якщо хоча б одна його сторона не має
-    контрасту (горизонт, «рамка» фото). Кандидат за доказом країв приймається,
-    коли його найслабша сторона проходить поріг і (основний результат уже
-    слабкий, або кандидат суттєво сильніший за нього).
+    Контраст сторін вимірюється лише там, де межа документа лежить усередині
+    кадру; сторони, що впираються в край фото, не оскаржуються. Основний
+    результат відкидається, коли вимірювана сторона не має контрасту.
+    Для документа великим планом (≥2 сторони вперті в край кадру) поріг
+    контрасту нижчий, а дрібний «привид» поруч із великим контуром
+    (печатка на сторінці) не замінює його.
     """
     evidence = _find_by_side_evidence(gray, scale)
-    evidence_key: tuple[float, float] | None = None
-    if evidence is not None:
-        contrasts = _side_contrasts(gray, evidence * scale)
-        evidence_key = (min(contrasts), float(np.mean(contrasts)))
-    primary_min = 0.0
-    primary_mean = 0.0
-    if primary is not None:
-        contrasts = _side_contrasts(gray, primary * scale)
-        primary_min, primary_mean = min(contrasts), float(np.mean(contrasts))
-    if evidence_key is not None and evidence_key[0] >= EVIDENCE_MIN_SIDE:
-        if primary is None or primary_min < EVIDENCE_MIN_SIDE:
+    ev = _quad_stats(gray, evidence, scale) if evidence is not None else None
+    pr = _quad_stats(gray, primary, scale) if primary is not None else None
+    ev_usable = ev is not None and _is_usable(ev)
+    pr_usable = pr is not None and _is_usable(pr)
+
+    if ev_usable and not pr_usable:
+        return evidence
+    if pr is not None and pr["border_sides"] >= CLOSEUP_BORDER_SIDES and pr_usable:
+        if not ev_usable or ev["area_ratio"] < CLOSEUP_AREA_PREFERENCE * pr["area_ratio"]:
+            return primary
+    if ev_usable and pr_usable and pr["min"] is not None and ev["min"] is not None:
+        if (ev["min"] >= EVIDENCE_BETTER_RATIO * pr["min"]
+                and ev["mean"] >= pr["mean"]):
             return evidence
-        if (evidence_key[0] >= EVIDENCE_BETTER_RATIO * primary_min
-                and evidence_key[1] >= primary_mean):
-            return evidence
-    if primary is None or primary_min < EVIDENCE_MIN_SIDE:
-        return None
-    return primary
+    return primary if pr_usable else None
 
 
 def _refine_corners_full_res(image: np.ndarray, pts: np.ndarray) -> np.ndarray:

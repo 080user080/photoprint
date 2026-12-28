@@ -1,5 +1,7 @@
 """Тести чистого модуля auto_perspective (пошук кутів + bbox-рамка)."""
 
+import os
+
 import cv2
 import numpy as np
 import pytest
@@ -82,13 +84,31 @@ class TestFindPerspectiveCorners:
         assert auto_perspective.find_perspective_corners(
             np.full((200, 300, 3), 255, dtype=np.uint8)) is None
 
-    def test_horizon_false_positive_rejected(self):
-        # Лише одна сильна межа (горизонт) — це не документ: жодна сторона
-        # знайденої «рамки» крім однієї не має контрасту.
+    def test_horizon_frame_with_border_sides_accepted(self):
+        # Кадр, що впирається у край фото, не можна оскаржити за сторони,
+        # які виходять за межі зображення: контур приймається.
         image = np.zeros((400, 600, 3), dtype=np.uint8)
         image[:180] = (200, 180, 150)
         image[180:] = (60, 90, 40)
-        assert auto_perspective.find_perspective_corners(image) is None
+        assert auto_perspective.find_perspective_corners(image) is not None
+
+    def test_interior_weak_sides_rejected(self, monkeypatch):
+        # Квадрилатер усередині кадру з майже нульовим контрастом сторін —
+        # це не межа документа: відкидаємо, кандидатів поруч немає.
+        monkeypatch.setattr(auto_perspective, "_find_by_side_evidence", lambda gray, scale: None)
+        gray = np.full((400, 600), 128, dtype=np.uint8)
+        interior = np.array([[100, 100], [500, 100], [500, 300], [100, 300]], np.float32)
+        assert auto_perspective._choose_corners(gray, 1.0, interior) is None
+
+    def test_closeup_low_contrast_document_accepted(self, monkeypatch):
+        # Документ великим планом на фоні подібного відтінку: дві сторони
+        # вперті в край кадру, вимірювані слабкі, але nonzero — приймаємо.
+        monkeypatch.setattr(auto_perspective, "_find_by_side_evidence", lambda gray, scale: None)
+        gray = np.full((400, 600), 128, dtype=np.uint8)
+        gray[40:360, :] = 133  # документ на 5 рівнів світліший за фон
+        closeup = np.array([[0, 40], [600, 40], [600, 360], [0, 360]], np.float32)
+        result = auto_perspective._choose_corners(gray, 1.0, closeup)
+        np.testing.assert_allclose(result, closeup)
 
     def test_low_contrast_document_found(self):
         # Папір 225 на білому тлі 250: контраст сторін 25 — достатньо.
@@ -131,6 +151,30 @@ class TestFindPerspectiveCorners:
         assert err.max() < 30.0
         # Верхня сторона значно коротша за нижню — це трапеція, не рамка.
         assert np.linalg.norm(result[1] - result[0]) < 0.8 * np.linalg.norm(result[3] - result[2])
+
+    def test_real_closeup_document_found(self):
+        # Реальне фото: документ майже на весь кадр, верхня й нижня межі
+        # слабкого контрасту — пошук має знаходити, а не відкидати.
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "test_images", "009.jpg")
+        image = cv2.imread(path)
+        result = auto_perspective.find_perspective_corners(image)
+        assert result is not None
+        area = float(cv2.contourArea(result)) / float(image.shape[0] * image.shape[1])
+        assert area > 0.5
+
+    def test_real_page_not_ghost_found(self):
+        # Реальне фото: сторінка з печаткою. Дрібний контур навколо
+        # печатки — «привид»; великий контур сторінки має бути більшим.
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "test_images", "011.jpg")
+        image = cv2.imread(path)
+        result = auto_perspective.find_perspective_corners(image)
+        assert result is not None
+        area = float(cv2.contourArea(result)) / float(image.shape[0] * image.shape[1])
+        assert area > 0.5
 
     def test_refines_corners_tight_on_clean_document(self):
         # Повний шлях (детекція + уточнення у повній розд. здатності) дає
@@ -208,11 +252,22 @@ class TestSideContrasts:
         contrasts = auto_perspective._side_contrasts(
             gray, np.array([[120, 90], [680, 90], [680, 510], [120, 510]], np.float32))
         assert len(contrasts) == 4
-        assert min(contrasts) > 150.0
+        assert all(ok for _, ok in contrasts)
+        assert min(value for value, _ in contrasts) > 150.0
 
     def test_frame_shifted_into_background_has_weak_sides(self):
         # «Рамка» ширша за документ: бічні сторони лежать у тлі.
         gray = cv2.cvtColor(_doc_image(), cv2.COLOR_BGR2GRAY)
         contrasts = auto_perspective._side_contrasts(
             gray, np.array([[20, 90], [780, 90], [780, 510], [20, 510]], np.float32))
-        assert min(contrasts) < 30.0
+        assert min(value for value, _ in contrasts) < 30.0
+
+    def test_side_touching_image_border_not_measurable(self):
+        # Сторона, що впирається в край кадру: зовнішня пара точок поза
+        # зображенням — сторону не виміряно (її не можна оскаржити).
+        gray = cv2.cvtColor(_doc_image(), cv2.COLOR_BGR2GRAY)
+        contrasts = auto_perspective._side_contrasts(
+            gray, np.array([[100, 0], [700, 0], [700, 600], [100, 600]], np.float32))
+        assert not contrasts[0][1]  # верхня сторона: зовні — за кадром
+        assert not contrasts[2][1]  # нижня сторона
+        assert contrasts[1][1] and contrasts[3][1]  # бічні — усередині
