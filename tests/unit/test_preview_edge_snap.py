@@ -68,10 +68,10 @@ class TestSnapPointToEdges:
         assert snap_point_to_edges(QPoint(EDGE_SNAP_THRESHOLD_PX + 1, 40), 100, 80, 1.0).x() == EDGE_SNAP_THRESHOLD_PX + 1
 
     def test_scale_enlarges_image_space_threshold(self):
-        # масштаб 0.5 (зображення стиснуте вдвічі): поріг у img px = 20
-        assert snap_point_to_edges(QPoint(15, 40), 100, 80, 0.5) == QPoint(0, 40)
-        # той самий зсув 15 px при масштаб 2.0 (поріг 5 img px) — не прилипає
-        assert snap_point_to_edges(QPoint(15, 40), 100, 80, 2.0) == QPoint(15, 40)
+        # масштаб 0.5 (зображення стиснуте вдвічі): поріг у img px = 5/0.5 = 10
+        assert snap_point_to_edges(QPoint(6, 40), 100, 80, 0.5) == QPoint(0, 40)
+        # той самий зсув 6 px при масштаб 2.0 (поріг 2.5 img px) — не прилипає
+        assert snap_point_to_edges(QPoint(6, 40), 100, 80, 2.0) == QPoint(6, 40)
 
     def test_point_slightly_outside_snaps_to_edge(self):
         # кружечок трохи за лівим краєм (−3) — близько, прилипає до 0
@@ -95,7 +95,7 @@ class TestSnapPointToEdges:
 
 @pytest.fixture
 def label(qapp):
-    """ImageLabel 200x150 у віджеті 400x300 (масштаб ~1.8, поріг ~5 image px)."""
+    """ImageLabel 200x150 у віджеті 400x300 (масштаб ~1.8, поріг ~3 image px)."""
     img = np.full((150, 200, 3), 128, dtype=np.uint8)
     lbl = ImageLabel()
     lbl.set_image(img)
