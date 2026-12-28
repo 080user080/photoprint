@@ -15,7 +15,7 @@ from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication
 
 from gui import six_grid_session as ses
-from processing import six_grid_recipes
+from processing import pipeline, six_grid_recipes
 
 
 @pytest.fixture(scope="session")
@@ -236,6 +236,202 @@ def test_select_without_orig_does_nothing(qapp):
     ses.on_variant_selected(window, "sharpen")
     assert window.committed == []
     assert window.background_ran == []
+
+
+# ---------------------------------------------------------------- ті самі повзунки програми
+
+def _color_img():
+    """Рівний колір із різними каналами — щоб було видно чорно-білість."""
+    return np.full((20, 30, 3), (30, 120, 220), dtype=np.uint8)
+
+
+def _is_gray(img):
+    return bool(np.array_equal(img[:, :, 0], img[:, :, 1]) and np.array_equal(img[:, :, 1], img[:, :, 2]))
+
+
+class _RecorderGrid:
+    def __init__(self):
+        self.variants = {}
+        self.original = None
+
+    def set_variant(self, key, image):
+        self.variants[key] = image
+
+    def set_original(self, image):
+        self.original = image
+
+    def reset_all(self):
+        self.variants = {}
+        self.original = None
+
+
+class _FakeControls:
+    def __init__(self, **vals):
+        self._vals = {
+            "shadow_highlight": 0.0, "brightness": 0.0, "contrast": 0.0,
+            "sharpen_strength": 0.0, "hdr_strength": 0.0, "grayscale": False,
+        }
+        self._vals.update(vals)
+
+    def values(self):
+        return dict(self._vals)
+
+
+def _real_manual_result(base, vals):
+    return pipeline.run_manual_adjustments(
+        base,
+        brightness=vals.get("brightness", 0.0),
+        contrast=vals.get("contrast", 0.0),
+        sharpen_strength=vals.get("sharpen_strength", 0.0),
+        hdr_strength=vals.get("hdr_strength", 0.0),
+        grayscale=vals.get("grayscale", False),
+        shadow_highlight_strength=vals.get("shadow_highlight", 0.0),
+        contrast_mode="linear",
+    )
+
+
+class _DisplayWindow:
+    def __init__(self, generation=1, **control_vals):
+        self._six_grid_generation = generation
+        self._six_grid = _RecorderGrid()
+        self._logger = _FakeLogger()
+        self._settings = {}
+        self._controls = _FakeControls(**control_vals)
+        self._six_grid_recipe_tiles = {}
+
+    def _manual_result(self, base, vals):
+        return _real_manual_result(base, vals)
+
+
+def test_bridge_shows_recipe_with_current_program_settings(qapp):
+    """Тайл = рецепт плюс поточні повзунки програми; сам рецепт лишається кольоровим."""
+    window = _DisplayWindow(grayscale=True, brightness=10.0)
+    bridge = ses._SixGridBridge(window)
+    bridge.on_variant(1, "sharpen", _color_img())
+    assert _is_gray(window._six_grid.variants["sharpen"])
+    assert not _is_gray(window._six_grid_recipe_tiles["sharpen"])
+
+
+def test_display_toggle_grayscale_and_back_without_recompute(qapp):
+    """Перемикання Ч/Б і назад — лише показ із збереженого рецепта; оригінал не чіпається."""
+    window = _DisplayWindow()
+    bridge = ses._SixGridBridge(window)
+    bridge.on_variant(1, "contrast", _color_img())
+    assert not _is_gray(window._six_grid.variants["contrast"])
+
+    window._controls._vals["grayscale"] = True
+    ses._queue_display_refresh(window, window._controls.values())
+    assert _is_gray(window._six_grid.variants["contrast"])
+
+    window._controls._vals["grayscale"] = False
+    ses._queue_display_refresh(window, window._controls.values())
+    assert not _is_gray(window._six_grid.variants["contrast"])
+    assert np.array_equal(window._six_grid_recipe_tiles["contrast"], _color_img())
+    assert window._six_grid.original is None
+
+
+def test_each_tile_click_commits_matching_variant(qapp):
+    """Мапінг тайл → варіант: клік по кожному квадрату комітить саме його результат."""
+    orig = _img()
+    expected = {ses.six_grid_ui.ORIGINAL_KEY: orig.copy()}
+    for key in six_grid_recipes.VARIANT_KEYS:
+        expected[key] = six_grid_recipes.build_variant(key, orig.copy(), {})
+
+    for key, want in expected.items():
+        window = _FakeWindowFull()
+        ses.on_variant_selected(window, key)
+        assert len(window.committed) == 1, key
+        committed, status = window.committed[0]
+        assert np.array_equal(committed, want), key
+        label = "оригінал" if key == ses.six_grid_ui.ORIGINAL_KEY else key
+        assert f"«{label}»" in status, key
+        assert window._view_stack.index == 0, key
+
+
+class _FakePreview:
+    def __init__(self):
+        self.after = None
+
+    def set_after(self, image):
+        self.after = image
+
+
+class _ManualWindow(_FakeWindowFull):
+    def __init__(self, **control_vals):
+        super().__init__()
+        self._controls = _FakeControls(**control_vals)
+        self._preview = _FakePreview()
+        self._processed = None
+        self.base_committed = None
+
+    def _manual_result(self, base, vals):
+        return _real_manual_result(base, vals)
+
+    def _commit_base_result(self, result, status=None, **kwargs):
+        self.committed.append((result, status))
+        self.base_committed = result
+
+
+def test_click_variant_after_uses_same_program_settings(qapp):
+    """Після кліку: _base — чистий рецепт, «Після» — рецепт із поточними повзунками (Ч/Б увімкнено)."""
+    window = _ManualWindow(grayscale=True, brightness=15.0)
+    window._orig = _color_img()
+    ses.on_variant_selected(window, "sharpen")
+
+    expected_base = six_grid_recipes.build_variant("sharpen", _color_img(), {})
+    assert np.array_equal(window.base_committed, expected_base)
+    assert not _is_gray(window.base_committed)
+    expected_processed = _real_manual_result(
+        expected_base, {"brightness": 15.0, "grayscale": True}
+    )
+    assert np.array_equal(window._processed, expected_processed)
+    assert _is_gray(window._processed)
+    assert np.array_equal(window._preview.after, ses.image_utils.make_preview(expected_processed))
+
+
+def test_worker_classifies_on_full_image(qapp, monkeypatch):
+    """Гібрид: тип документа для тайла визначається на повному розмірі, не на 480px."""
+    seen = {}
+
+    def _fake_classify(image, settings=None):
+        seen["shape"] = image.shape
+        return "photo"
+
+    monkeypatch.setattr(six_grid_recipes, "classify_doc_type", _fake_classify)
+    original = six_grid_recipes.build_variant
+    settings_by_key = {}
+
+    def _recording_build(key, image, settings=None):
+        settings_by_key[key] = dict(settings or {})
+        return original(key, image, settings)
+
+    monkeypatch.setattr(six_grid_recipes, "build_variant", _recording_build)
+    worker = ses.SixGridComputeWorker(
+        _img(), {}, generation=3, full_image=np.zeros((400, 600, 3), dtype=np.uint8)
+    )
+    ready = []
+    worker.variant_ready.connect(lambda gen, key, im: ready.append(key))
+    worker.run()
+    assert seen["shape"] == (400, 600, 3)
+    assert settings_by_key["autofix"]["six_grid_forced_doc_type"] == "photo"
+    assert ready == list(six_grid_recipes.VARIANT_KEYS)
+
+
+def test_worker_classify_failure_falls_back(qapp, monkeypatch):
+    """Падіння класифікації на повному розмірі не зупиняє рахунок тайлів."""
+    def _broken(image, settings=None):
+        raise RuntimeError("класифікація впала")
+
+    monkeypatch.setattr(six_grid_recipes, "classify_doc_type", _broken)
+    worker = ses.SixGridComputeWorker(
+        _img(), {}, generation=1, full_image=np.zeros((400, 600, 3), dtype=np.uint8)
+    )
+    ready, errors = [], []
+    worker.variant_ready.connect(lambda gen, key, im: ready.append(key))
+    worker.variant_error.connect(lambda gen, key, msg: errors.append(key))
+    worker.run()
+    assert ready == list(six_grid_recipes.VARIANT_KEYS)
+    assert errors == []
 
 
 # ---------------------------------------------------------------- життєвий цикл потоку

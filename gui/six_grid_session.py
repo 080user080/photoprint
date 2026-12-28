@@ -11,7 +11,7 @@ from typing import Optional
 
 import numpy as np
 from PyQt6 import sip
-from PyQt6.QtCore import QThread, QObject, pyqtSignal
+from PyQt6.QtCore import QThread, QObject, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication
 
 from gui import six_grid as six_grid_ui
@@ -23,6 +23,50 @@ GRID_TILE_MAX_SIDE = 480
 
 # Сторінки QStackedWidget вигляду (0 — створює main_layout)
 VIEW_GRID = 1
+
+# Нейтральні значення повзунків програми — запасний варіант, коли вікно
+# не має панелі інструментів (тестові заглушки сесії).
+_NEUTRAL_VALS = {
+    "shadow_highlight": 0.0,
+    "brightness": 0.0,
+    "contrast": 0.0,
+    "sharpen_strength": 0.0,
+    "hdr_strength": 0.0,
+    "grayscale": False,
+}
+
+
+def _controls_values(window) -> dict:
+    """Поточні повзунки програми (ті самі, що й у звичному До/Після).
+
+    Тайли сітки показують рецепт разом із цими значеннями, інакше превʼю
+    не відповідає результату після кліку, коли повзунки ненейтральні."""
+    vals = dict(_NEUTRAL_VALS)
+    controls = getattr(window, "_controls", None)
+    if controls is not None:
+        try:
+            current = controls.values()
+        except Exception:
+            current = None
+        if isinstance(current, dict):
+            for key in _NEUTRAL_VALS:
+                if key in current:
+                    vals[key] = current[key]
+    return vals
+
+
+def _manual_display(window, image: np.ndarray, vals: dict):
+    """Застосовує поточні повзунки програми до картинки тайла (копія)."""
+    manual = getattr(window, "_manual_result", None)
+    if manual is None:
+        return image
+    try:
+        return manual(image.copy(), dict(vals))
+    except Exception as exc:
+        logger = getattr(window, "_logger", None)
+        if logger is not None:
+            logger.warning(f"сітка: повзунки програми не застосовано до тайла: {exc}")
+        return image
 
 
 class SixGridComputeWorker(QObject):
@@ -37,11 +81,14 @@ class SixGridComputeWorker(QObject):
     variant_error = pyqtSignal(int, str, str)      # (покоління, ключ, повідомлення)
     finished = pyqtSignal()
 
-    def __init__(self, image: np.ndarray, settings: dict, generation: int):
+    def __init__(self, image: np.ndarray, settings: dict, generation: int, full_image=None):
         super().__init__()
         self._image = image
         self._settings = settings
         self._generation = generation
+        # Повний розмір — лише для класифікації документа автофікса (гібрид:
+        # тип визначається на повному розмірі, обробка тайла — на зменшеному).
+        self._full_image = full_image
         self._cancelled = False
 
     def cancel(self):
@@ -49,11 +96,20 @@ class SixGridComputeWorker(QObject):
 
     def run(self):
         try:
+            settings = self._settings or {}
+            if self._full_image is not None and not self._cancelled:
+                try:
+                    forced = six_grid_recipes.classify_doc_type(self._full_image, settings)
+                except Exception:
+                    forced = None  # тоді автофікс класифікує сам, як раніше
+                if forced:
+                    settings = dict(settings)
+                    settings["six_grid_forced_doc_type"] = forced
             for key in six_grid_recipes.VARIANT_KEYS:
                 if self._cancelled:
                     return
                 try:
-                    result = six_grid_recipes.build_variant(key, self._image, self._settings)
+                    result = six_grid_recipes.build_variant(key, self._image, settings)
                     self.variant_ready.emit(self._generation, key, result)
                 except Exception as exc:
                     self.variant_error.emit(self._generation, key, str(exc))
@@ -81,12 +137,51 @@ class _SixGridBridge(QObject):
         return generation == getattr(self._window, "_six_grid_generation", -1)
 
     def on_variant(self, generation: int, key: str, image: np.ndarray):
-        if self._is_current(generation):
-            self._window._six_grid.set_variant(key, image)
+        if not self._is_current(generation):
+            return
+        # Зберігаємо чистий рецепт: повзунки й Ч/Б накладаються лише на
+        # показ, тож перемикання миттєві й без подвійного фільтра.
+        tiles = getattr(self._window, "_six_grid_recipe_tiles", None)
+        if tiles is None:
+            tiles = {}
+            self._window._six_grid_recipe_tiles = tiles
+        tiles[key] = image
+        display = _manual_display(self._window, image, _controls_values(self._window))
+        self._window._six_grid.set_variant(key, display)
 
     def on_error(self, generation: int, key: str, message: str):
         if self._is_current(generation):
+            tiles = getattr(self._window, "_six_grid_recipe_tiles", None)
+            if tiles is not None:
+                tiles.pop(key, None)
             self._window._logger.warning(f"сітка: варіант {key} не зібрався: {message}")
+
+
+def refresh_display_tiles(window, vals=None):
+    """Перемальовує тайли варіантів із збережених рецептів поточними повзунками.
+
+    Оригінальний тайл не чіпається: він завжди чистий оригінал. Рецепти
+    при цьому не перераховуються — лише легкі ручні корекції на 480px."""
+    tiles = getattr(window, "_six_grid_recipe_tiles", None) or {}
+    if not tiles:
+        return
+    if vals is None:
+        vals = _controls_values(window)
+    grid = getattr(window, "_six_grid", None)
+    if grid is None:
+        return
+    for key, image in list(tiles.items()):
+        grid.set_variant(key, _manual_display(window, image, vals))
+
+
+def _queue_display_refresh(window, vals=None):
+    """Відкладене оновлення тайлів після руху повзунків (debounce як у вікна)."""
+    window._six_grid_pending_vals = dict(vals) if isinstance(vals, dict) else _controls_values(window)
+    timer = getattr(window, "_six_grid_display_timer", None)
+    if timer is None:
+        refresh_display_tiles(window, window._six_grid_pending_vals)
+    else:
+        timer.start(120)
 
 
 def is_enabled(window) -> bool:
@@ -112,6 +207,19 @@ def setup(window):
     grid.variant_selected.connect(lambda key: on_variant_selected(window, key))
     window._btn_back_grid.clicked.connect(lambda: show_grid(window))
     window._settings_win.settings_saved.connect(lambda s: on_settings_saved(window, s))
+
+    # Тайли оновлюються від поточних повзунків програми (зокрема Ч/Б) без
+    # перерахунку рецептів; гачок для тихого відновлення повзунків (undo/redo,
+    # відкриття файлу) ставить головне вікно у _restore_file_settings.
+    window._six_grid_refresh = lambda: refresh_display_tiles(window)
+    window._six_grid_pending_vals = None
+    timer = QTimer()
+    timer.setSingleShot(True)
+    timer.timeout.connect(lambda: refresh_display_tiles(window, getattr(window, "_six_grid_pending_vals", None)))
+    window._six_grid_display_timer = timer
+    controls = getattr(window, "_controls", None)
+    if controls is not None and hasattr(controls, "changed"):
+        controls.changed.connect(lambda vals=None: _queue_display_refresh(window, vals))
 
     app = QApplication.instance()
     if app is not None:
@@ -149,11 +257,16 @@ def start_for_file(window, img: np.ndarray):
     generation = window._six_grid_generation
 
     small = image_utils.make_preview(img, GRID_TILE_MAX_SIDE)
+    window._six_grid_recipe_tiles = {}
+    window._six_grid_pending_vals = None
+    _timer = getattr(window, "_six_grid_display_timer", None)
+    if _timer is not None:
+        _timer.stop()
     window._six_grid.reset_all()
     window._six_grid.set_original(small)
     show_grid(window)
 
-    worker = SixGridComputeWorker(small, dict(window._settings), generation)
+    worker = SixGridComputeWorker(small, dict(window._settings), generation, full_image=img)
     thread = QThread()
     thread.setObjectName("SixGridComputeThread")
     worker.moveToThread(thread)
@@ -171,6 +284,7 @@ def show_grid(window):
     """Показує сітку замість До/Після."""
     window._view_stack.setCurrentIndex(VIEW_GRID)
     window._btn_back_grid.setVisible(False)
+    refresh_display_tiles(window)
 
 
 def show_preview(window):
@@ -179,12 +293,36 @@ def show_preview(window):
     window._btn_back_grid.setVisible(is_enabled(window) and window._orig is not None)
 
 
+def _commit_selected(window, result: np.ndarray, label: str, vals: dict):
+    """Комітить рецепт у _base, а «Після» показує його з поточними повзунками.
+
+    Так само працює звичайний режим: _base — результат операції,
+    _processed — він же з ручними налаштуваннями програми. Тому тайл,
+    який щойно клікнули, і «Після» однакові за налаштуваннями."""
+    window._commit_base_result(result, label)
+    manual = getattr(window, "_manual_result", None)
+    if manual is None:
+        return
+    try:
+        processed = manual(result.copy(), dict(vals))
+    except Exception as exc:
+        logger = getattr(window, "_logger", None)
+        if logger is not None:
+            logger.warning(f"сітка: повзунки програми не застосовано після вибору: {exc}")
+        return
+    window._processed = processed
+    preview = getattr(window, "_preview", None)
+    if preview is not None:
+        preview.set_after(image_utils.make_preview(processed))
+
+
 def on_variant_selected(window, key: str):
     """Клік по тайлу: оригінал — одразу; варіант — повний розмір у фоні."""
     if window._orig is None:
         return
+    vals_snapshot = _controls_values(window)
     if key == six_grid_ui.ORIGINAL_KEY:
-        window._commit_base_result(window._orig.copy(), "Шість квадратів: обрано «оригінал»")
+        _commit_selected(window, window._orig.copy(), "Шість квадратів: обрано «оригінал»", vals_snapshot)
         show_preview(window)
         return
 
@@ -199,7 +337,7 @@ def on_variant_selected(window, key: str):
     def _on_done(result):
         if window._current_path != path_snapshot:
             return  # файл уже змінився — ігноруємо застарілий результат
-        window._commit_base_result(result, f"Шість квадратів: обрано «{key}»")
+        _commit_selected(window, result, f"Шість квадратів: обрано «{key}»", vals_snapshot)
         show_preview(window)
 
     window._run_in_background(_work, _on_done)

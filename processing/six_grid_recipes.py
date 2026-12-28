@@ -8,7 +8,7 @@
 
 import numpy as np
 
-from processing import pipeline, shadow_highlight
+from processing import doc_classifier, pipeline, shadow_highlight
 
 # Ключі варіантів у порядку сітки:
 # лівий стовпець зверху вниз: різкість, контраст+різкість;
@@ -72,8 +72,25 @@ def apply_blur_fix(image: np.ndarray, settings: dict | None = None) -> np.ndarra
     return pipeline.run_sharpen(result, strength=_get(settings, "six_grid_blur_sharpen_strength", 0.7))
 
 
+def classify_doc_type(image: np.ndarray, settings: dict | None = None) -> str:
+    """Тип документа для автофікса з порогами класифікації з налаштувань.
+
+    Викликається на ПОВНОМУ розмірі: класифікація на зменшеній копії тайла
+    дає інший тип (пороги std/edge/line_count чутливі до роздільності),
+    і превʼю автофікса тоді не відповідає результату після кліку."""
+    return doc_classifier.classify(
+        image,
+        bw_std_thresh=_get(settings, "classify_bw_std_thresh", 20.0),
+        edge_ratio_min=_get(settings, "classify_edge_ratio_min", 0.03),
+        line_count_min=_get(settings, "classify_line_count_min", 3),
+    )
+
+
 def apply_autofix(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
-    """Автофікс із контрастом six_grid_autofix_contrast та рештою налаштувань пайплайна."""
+    """Автофікс із контрастом six_grid_autofix_contrast та рештою налаштувань пайплайна.
+
+    Тип документа може бути навʼязаний ключем six_grid_forced_doc_type
+    (сесія сітки кладе туди тип, визначений на повному розмірі)."""
     result, _status, _log = pipeline.run_autofix(
         image,
         sharpen_strength=_get(settings, "six_grid_autofix_sharpen_strength", 0.4),
@@ -81,6 +98,11 @@ def apply_autofix(image: np.ndarray, settings: dict | None = None) -> np.ndarray
         use_hdr=_get(settings, "hdr_in_autofix", True),
         autofix_contrast=_get(settings, "six_grid_autofix_contrast", 0.15),
         contrast_mode=_get(settings, "contrast_mode", "linear"),
+        doc_type=_get(settings, "six_grid_forced_doc_type", None),
+        bw_binary=_get(settings, "bw_binary", False),
+        classify_bw_std_thresh=_get(settings, "classify_bw_std_thresh", 20.0),
+        classify_edge_ratio_min=_get(settings, "classify_edge_ratio_min", 0.03),
+        classify_line_count_min=_get(settings, "classify_line_count_min", 3),
         settings=settings,
     )
     return result

@@ -596,7 +596,7 @@ class MainWindow(QMainWindow):
             self._controls.set_grayscale(vals.get("grayscale", False), silent=True)
         # Знімок історії має містити фактично показані значення, не порожній dict
         self._per_file[path] = self._controls.values()
-        # Не викликаємо _on_controls_changed тут - дозволяємо слайдерам працювати самостійно
+        getattr(self, "_six_grid_refresh", lambda: None)()  # тайли сітки — під відновлені (тихо) повзунки; _on_controls_changed тут не викликаємо
 
     # ------------------------------------------------------------------
     # Undo/Redo історія (TODO1.1)

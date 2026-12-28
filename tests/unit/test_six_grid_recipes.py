@@ -148,6 +148,48 @@ def test_autofix_uses_own_sharpen_strength(monkeypatch):
     assert seen["sharpen_strength"] == 0.77
 
 
+def test_autofix_passes_classify_settings_and_forced_type(monkeypatch):
+    """Автофікс сітки бере пороги класифікації та bw_binary із загальних
+    налаштувань програми, а навʼязаний тип — із внутрішнього ключа сесії."""
+    seen = {}
+
+    def _fake_run_autofix(image, **kwargs):
+        seen.update(kwargs)
+        return image.copy(), "ok", []
+
+    monkeypatch.setattr(six_grid_recipes.pipeline, "run_autofix", _fake_run_autofix)
+    six_grid_recipes.build_variant("autofix", _image(), {
+        "classify_bw_std_thresh": 33.0,
+        "classify_edge_ratio_min": 0.07,
+        "classify_line_count_min": 9,
+        "bw_binary": True,
+        "six_grid_forced_doc_type": "bw_document",
+    })
+    assert seen["classify_bw_std_thresh"] == 33.0
+    assert seen["classify_edge_ratio_min"] == 0.07
+    assert seen["classify_line_count_min"] == 9
+    assert seen["bw_binary"] is True
+    assert seen["doc_type"] == "bw_document"
+
+
+def test_classify_doc_type_uses_settings_thresholds(monkeypatch):
+    seen = {}
+
+    def _fake_classify(image, bw_std_thresh, edge_ratio_min, line_count_min):
+        seen.update(bw_std_thresh=bw_std_thresh, edge_ratio_min=edge_ratio_min,
+                    line_count_min=line_count_min)
+        return "photo"
+
+    monkeypatch.setattr(six_grid_recipes.doc_classifier, "classify", _fake_classify)
+    out = six_grid_recipes.classify_doc_type(
+        np.zeros((2, 2, 3), dtype=np.uint8),
+        {"classify_bw_std_thresh": 11.0, "classify_edge_ratio_min": 0.05,
+         "classify_line_count_min": 7},
+    )
+    assert out == "photo"
+    assert seen == {"bw_std_thresh": 11.0, "edge_ratio_min": 0.05, "line_count_min": 7}
+
+
 def test_unknown_key_raises():
     img = _image()
     try:
