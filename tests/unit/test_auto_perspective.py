@@ -176,6 +176,25 @@ class TestFindPerspectiveCorners:
         area = float(cv2.contourArea(result)) / float(image.shape[0] * image.shape[1])
         assert area > 0.5
 
+    def test_white_on_white_document_found_after_enhancement(self):
+        # Реальне фото: білий документ на білому тлі — межі видимі лише
+        # після підсилення контрасту. Пошук має знаходити їх і в сирому кадрі.
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "test_images", "020.jpg")
+        image = cv2.imread(path)
+        result = auto_perspective.find_perspective_corners(image)
+        assert result is not None
+        area = float(cv2.contourArea(result)) / float(image.shape[0] * image.shape[1])
+        assert area > 0.4
+
+    def test_pure_noise_not_found_even_after_enhancement(self):
+        # Шум: підсилення може «намалювати» межі, але два різні підсилення
+        # не погодяться на одному контурі — пошук лишається порожнім.
+        rng = np.random.default_rng(11)
+        image = rng.integers(0, 255, (400, 600, 3), dtype=np.uint8)
+        assert auto_perspective.find_perspective_corners(image) is None
+
     def test_refines_corners_tight_on_clean_document(self):
         # Повний шлях (детекція + уточнення у повній розд. здатності) дає
         # щільні кути: на чистому контрастному документі помилка < 3 px.
@@ -252,15 +271,24 @@ class TestSideContrasts:
         contrasts = auto_perspective._side_contrasts(
             gray, np.array([[120, 90], [680, 90], [680, 510], [120, 510]], np.float32))
         assert len(contrasts) == 4
-        assert all(ok for _, ok in contrasts)
-        assert min(value for value, _ in contrasts) > 150.0
+        assert all(ok for _, ok, _ in contrasts)
+        assert min(value for value, _, _ in contrasts) > 150.0
+        assert min(ratio for _, ok, ratio in contrasts if ok) > 0.8
+
+    def test_noise_sides_have_low_step_ratio(self):
+        # Шумовий «контур»: стрибка вздовж сторони немає — лише розкид.
+        rng = np.random.default_rng(3)
+        gray = rng.integers(0, 255, (400, 600), dtype=np.uint8)
+        contrasts = auto_perspective._side_contrasts(
+            gray, np.array([[50, 50], [550, 50], [550, 350], [50, 350]], np.float32))
+        assert max(ratio for _, ok, ratio in contrasts if ok) < 0.5
 
     def test_frame_shifted_into_background_has_weak_sides(self):
         # «Рамка» ширша за документ: бічні сторони лежать у тлі.
         gray = cv2.cvtColor(_doc_image(), cv2.COLOR_BGR2GRAY)
         contrasts = auto_perspective._side_contrasts(
             gray, np.array([[20, 90], [780, 90], [780, 510], [20, 510]], np.float32))
-        assert min(value for value, _ in contrasts) < 30.0
+        assert min(value for value, _, _ in contrasts) < 30.0
 
     def test_side_touching_image_border_not_measurable(self):
         # Сторона, що впирається в край кадру: зовнішня пара точок поза

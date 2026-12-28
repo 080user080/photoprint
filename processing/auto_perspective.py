@@ -7,7 +7,7 @@
 import cv2
 import numpy as np
 
-from processing import perspective
+from processing import perspective, pipeline
 
 # Піврозмір вікна уточнення кутів, частка від меншої сторони зображення.
 # Достатньо велике, щоб захопити межу документа, і достатньо мале, щоб не
@@ -38,6 +38,13 @@ CLOSEUP_BORDER_SIDES = 2
 CLOSEUP_AREA_PREFERENCE = 0.5
 
 
+# Документ іноді знімають білим на білому: у сирому кадрі межі ледь видимі,
+# а після підсилення контрасту стають явними. Такий пошук приймається лише
+# тоді, коли ДВА різні підсилення знаходять однаковий контур — правдива
+# межа виживає будь-яке tone-перетворення, шумові «межі» — ні.
+ENHANCEMENT_MIN_IOU = 0.8
+
+
 def find_perspective_corners(image: np.ndarray, filename: str | None = None) -> np.ndarray | None:
     """Знаходить 4 кути документа на зображенні.
 
@@ -50,7 +57,19 @@ def find_perspective_corners(image: np.ndarray, filename: str | None = None) -> 
     результат перевіряється за контрастом сторін і, за потреби, замінюється
     кандидатом, обраним за доказом країв (усі чотири сторони), а не за
     прямокутністю. Рівні кадри без жодної структури відсікаються до пошуку.
+    Якщо в сирому кадрі межі ледь видимі, пошук повторюється на підсилених
+    копіях (CLAHE та авто-контраст) з умовою узгодженості результату.
     """
+    result = _detect_with_gate(image, filename)
+    if result is None:
+        result = _detect_after_enhancement(image)
+    return result
+
+
+def _detect_with_gate(
+    image: np.ndarray, filename: str | None = None, refine: bool = True
+) -> np.ndarray | None:
+    """Пошук з гейтами: рівний кадр — пропуск, вибір кандидата за краями."""
     if image is None or getattr(image, "size", 0) == 0:
         return None
     gray, scale = _analysis_gray(image)
@@ -65,7 +84,56 @@ def find_perspective_corners(image: np.ndarray, filename: str | None = None) -> 
     if chosen is None:
         return None
     ordered = perspective._order_points(chosen).astype(np.float32)
+    if not refine:
+        return ordered
     return _refine_corners_full_res(image, ordered)
+
+
+def _detect_after_enhancement(image: np.ndarray) -> np.ndarray | None:
+    """Повторний пошук, коли межі документа видимі лише після обробки.
+
+    Два різні підсилення (CLAHE та авто-контраст) мають знайти майже
+    однаковий контур; інакше це шум, а не межа документа.
+    """
+    if image is None or getattr(image, "size", 0) == 0:
+        return None
+    quads = []
+    clahe_image = _enhanced_clahe(image)
+    for enhanced in (clahe_image, _enhanced_auto_contrast(image)):
+        quad = _detect_with_gate(enhanced, refine=False)
+        if quad is not None:
+            quads.append(quad)
+    if len(quads) < 2 or _iou_quad(quads[0], quads[1]) < ENHANCEMENT_MIN_IOU:
+        return None
+    # Без уточнення на жодній копії: на підсиленій cornerSubPix сідає на
+    # межі самого підсилення (смуги фону, артефакти), на сирому — на ледь
+    # видимі текстури. Точність аналізу (~2 px) достатня для пропозиції.
+    return quads[0]
+
+
+def _enhanced_clahe(image: np.ndarray) -> np.ndarray:
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    return cv2.cvtColor(perspective._apply_clahe(gray), cv2.COLOR_GRAY2BGR)
+
+
+def _enhanced_auto_contrast(image: np.ndarray) -> np.ndarray:
+    if image.ndim == 2:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    return pipeline.run_auto_contrast(image)
+
+
+def _iou_quad(q1: np.ndarray, q2: np.ndarray, size: int = 200) -> float:
+    """Перетин двох квадрилатералів у спрощеній масці (0..1)."""
+    extent = float(max(np.max(q1), np.max(q2), 1.0))
+    scale = size / extent
+    masks = []
+    for quad in (q1, q2):
+        pts = np.round(np.asarray(quad, np.float32) * scale).astype(np.int32)
+        masks.append(cv2.fillPoly(np.zeros((size, size), np.uint8), [pts], 1))
+    union = np.logical_or(masks[0], masks[1]).sum()
+    if not union:
+        return 0.0
+    return float(np.logical_and(masks[0], masks[1]).sum() / union)
 
 
 def _analysis_gray(image: np.ndarray) -> tuple[np.ndarray, float]:
@@ -80,32 +148,42 @@ def _analysis_gray(image: np.ndarray) -> tuple[np.ndarray, float]:
     return cv2.GaussianBlur(gray, (3, 3), 0), scale
 
 
-def _side_contrasts(gray: np.ndarray, pts: np.ndarray, samples: int = 24) -> list[tuple[float, bool]]:
+# Співвідношення «постійний стрибок всередині/зовні» до розкиду вздовж
+# сторони: у справжньої межі воно ~1 (стрибок однаковий уздовж усієї сторони),
+# у шуму ~0 (лише розкид без стрибка). Відсікає шумові «межі» на підсилених
+# копіях та шумних фото.
+STEP_RATIO_MIN = 0.5
+
+
+def _side_contrasts(gray: np.ndarray, pts: np.ndarray, samples: int = 24) -> list[tuple[float, bool, float]]:
     """|всередині − зовні| вздовж кожної сторони квадрилатераля.
 
-    Повертає список `(контраст, вимірювана)` для чотирьох сторін. Сторона
-    не вимірюється, якщо хоча б одна з двох пар точок (всередині/зовні)
-    виходить за межі зображення — так буває, коли межа документа впирається
-    у край кадру; таку сторону не можна оскаржити як «без контрасту».
+    Повертає список `(контраст, вимірювана, step_ratio)` для чотирьох сторін.
+    Сторона не вимірюється, якщо хоча б одна з двох пар точок (всередині/
+    зовні) виходить за межі зображення — так буває, коли межа документа
+    впирається в край кадру; таку сторону не можна оскаржити як «без
+    контрасту». `step_ratio` — |середнє всередині − середнє зовні| до
+    середнього |різниця|: ~1 у справжньої межі, ~0 у шуму.
 
     Зсув від сторони — 1.2% її довжини (мін. 2 px), відбір точок — по
     центральних 76% сторони, щоб кути й сусідні структури не впливали.
     """
     ordered = perspective._order_points(np.asarray(pts, dtype=np.float32))
     h, w = gray.shape[:2]
-    contrasts: list[tuple[float, bool]] = []
+    contrasts: list[tuple[float, bool, float]] = []
     for i in range(4):
         p1, p2 = ordered[i], ordered[(i + 1) % 4]
         direction = p2 - p1
         length = float(np.linalg.norm(direction))
         if length < 2:
-            contrasts.append((0.0, False))
+            contrasts.append((0.0, False, 0.0))
             continue
         normal = np.array([-direction[1], direction[0]], dtype=np.float64) / length
         if np.dot(ordered.mean(axis=0) - (p1 + p2) / 2, normal) < 0:
             normal = -normal
         offset = max(2.0, 0.012 * length)
-        values = []
+        inside_values: list[float] = []
+        outside_values: list[float] = []
         measurable = True
         for t in np.linspace(0.12, 0.88, samples):
             point = p1 + t * direction
@@ -116,8 +194,17 @@ def _side_contrasts(gray: np.ndarray, pts: np.ndarray, samples: int = 24) -> lis
             if not (0 <= xi < w and 0 <= yi < h and 0 <= xo < w and 0 <= yo < h):
                 measurable = False
                 continue
-            values.append(abs(float(gray[yi, xi]) - float(gray[yo, xo])))
-        contrasts.append((float(np.mean(values)) if values else 0.0, measurable))
+            inside_values.append(float(gray[yi, xi]))
+            outside_values.append(float(gray[yo, xo]))
+        if not inside_values:
+            contrasts.append((0.0, False, 0.0))
+            continue
+        mean_in = float(np.mean(inside_values))
+        mean_out = float(np.mean(outside_values))
+        spread = float(np.mean(np.abs(np.array(inside_values) - np.array(outside_values))))
+        step = abs(mean_in - mean_out)
+        ratio = step / spread if spread > 1.0 else 1.0
+        contrasts.append((spread, measurable, ratio))
     return contrasts
 
 
@@ -125,24 +212,30 @@ def _quad_stats(gray: np.ndarray, pts: np.ndarray, scale: float) -> dict:
     """Показники кандидата в просторі аналізу: контраст сторін і площа."""
     scaled = np.asarray(pts, dtype=np.float32) * scale
     contrasts = _side_contrasts(gray, scaled)
-    measured = [value for value, ok in contrasts if ok]
+    measured = [value for value, ok, _ in contrasts if ok]
+    ratios = [ratio for _, ok, ratio in contrasts if ok]
     h, w = gray.shape[:2]
     ordered = perspective._order_points(scaled)
     return {
         "min": min(measured) if measured else None,
         "mean": float(np.mean(measured)) if measured else None,
-        "border_sides": sum(1 for _, ok in contrasts if not ok),
+        "min_ratio": min(ratios) if ratios else None,
+        "border_sides": sum(1 for _, ok, _ in contrasts if not ok),
         "area_ratio": float(cv2.contourArea(ordered)) / float(h * w),
     }
 
 
 def _is_usable(stats: dict) -> bool:
-    """Чи можна довіряти контрасту сторін цього кандидата."""
-    if stats["min"] is None:
+    """Чи можна довіряти контрасту сторін цього кандидата.
+
+    Кандидат придатний, коли вимірювані сторони мають достатній контраст і
+    постійний стрибок вздовж сторони (не шумовий розкид).
+    """
+    if stats["min"] is None or stats["min_ratio"] is None:
         return False
     closeup = stats["border_sides"] >= CLOSEUP_BORDER_SIDES
     threshold = CLOSEUP_MIN_SIDE if closeup else EVIDENCE_MIN_SIDE
-    return stats["min"] >= threshold
+    return stats["min"] >= threshold and stats["min_ratio"] >= STEP_RATIO_MIN
 
 
 def _find_by_side_evidence(gray: np.ndarray, scale: float) -> np.ndarray | None:
