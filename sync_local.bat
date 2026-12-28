@@ -20,15 +20,15 @@ echo.
 echo === Syncing to GitHub ===
 echo.
 
+:: Спочатку стягуємо зміни з сервера, щоб уникнути конфліктів після коміту
+git pull origin main --allow-unrelated-histories --no-edit
+
 :: Додає ВСЕ: нові, змінені і ВИДАЛЕНІ файли
 git add -A
 
 :: Коміт тільки якщо є зміни
 set msg=Update: %date% %time%
 git commit -m "%msg%"
-
-:: Пул якщо на GitHub є нові коміти
-git pull origin main --allow-unrelated-histories --no-edit
 
 :: Пуш в main
 git push origin main
