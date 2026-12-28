@@ -201,15 +201,28 @@ class TestMouseMovePersp:
         # Інші кружечки не змінились
         assert label._persp_points[1] != QPoint(30, 30)
 
-    def test_drag_persp_does_not_move_crop(self, label):
+    def test_drag_persp_detached_snaps_crop(self, label):
+        # Нова поведінка (уточнено 28.12.2026): задіяний кружечок тягне
+        # сторони рамки — ліва/верхня стають на його координати, сторони
+        # без задіяних кружечків лишаються без змін.
         _setup_crop(label)
-        crop_before = list(label._crop_rect)
         label._persp_drag_idx = 0
         label._persp_detached[0] = True
         target_widget = label._img_to_widget(QPoint(30, 30))
         ev = _make_mouse_event(QEvent.Type.MouseMove, target_widget)
         label.mouseMoveEvent(ev)
-        # Рамка не змінилась
+        assert label._crop_rect == [
+            QPoint(30, 30), QPoint(90, 30), QPoint(90, 70), QPoint(30, 70),
+        ]
+
+    def test_drag_persp_linked_does_not_snap_crop(self, label):
+        # Рамка не підтягується, поки кружечок не став задіяним: move
+        # сам від'єднує кружечок, а синхронізація прив'язаних точок
+        # без drag рамку не чіпає.
+        _setup_crop(label)
+        crop_before = list(label._crop_rect)
+        label._persp_detached[0] = True
+        label._sync_linked_persp_points()
         assert label._crop_rect == crop_before
 
 

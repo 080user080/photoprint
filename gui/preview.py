@@ -11,6 +11,8 @@ import numpy as np
 import cv2
 
 from gui import preview_draw
+from gui.preview_auto_contour import AutoContourOverlay
+from gui.preview_crop_rules import snap_crop_rect_to_detached
 from gui.preview_draw import LINE_ALPHA, LINE_WIDTH, SHADOW_ALPHA, SHADOW_OFFSET
 
 # Константи для ImageLabel
@@ -73,6 +75,8 @@ class ImageLabel(QLabel):
     crop_rect_released = pyqtSignal(list)  # TODO2 крок 4.5: list[QPoint] — при відпусканні хендла кадрування
     persp_points_changed_hover = pyqtSignal(list)  # TODO2 крок 5.7: list[QPoint] — при відпусканні кружечка перспективи
     crop_session_committed = pyqtSignal()  # TODO2 крок 6.3: завершення зміненої hover-сесії
+    auto_contour_clicked = pyqtSignal(list)   # клік усередині контуру авто-перспективи
+    auto_contour_cancelled = pyqtSignal()     # контур скасовано ручною дією з кадруванням
 
     _COLORS = [COLOR_TL, COLOR_TR, COLOR_BR, COLOR_BL]
     _LABELS = [LABEL_TL, LABEL_TR, LABEL_BR, LABEL_BL]
@@ -113,6 +117,9 @@ class ImageLabel(QLabel):
         self._persp_point_drag_snapshot: QPoint | None = None
         self._persp_detached_drag_snapshot: bool | None = None
         self._persp_drag_moved: bool = False
+        self._persp_crop_rect_drag_snapshot: list[QPoint] | None = None
+        self._auto_contour = AutoContourOverlay()
+        self._auto_contour_press_inside: bool = False
         self._crop_session_dirty: bool = False         # чи був відпущений хоча б один хендл
         # Hover-стан: текстовий overlay прибрано, але сесія потрібна для
         # миттєвої рамки та commit при виході. Зміну курсора залишено
@@ -183,15 +190,18 @@ class ImageLabel(QLabel):
     def get_points(self) -> list[QPoint]:
         return list(self._points)
 
-    def set_crop_rect(self, corners: list[QPoint]) -> None:
+    def set_crop_rect(self, corners: list[QPoint], allow_outside: bool = False) -> None:
         """TODO2 крок 3.6/4.0/5.3: зберігає рамку кадрування (4 точки в координатах зображення).
 
         Отримання рамки означає готовність до редагування — виставляємо
         `_crop_ready = True`, щоб хендли кадрування стали активними.
         TODO2 крок 5.3: нова hover-сесія = новий незалежний знімок —
         скидаємо `_persp_detached` і перераховуємо кружечки як похідні від рамки.
+        `allow_outside=True` (шлях авто-перспективи) дозволяє кутам трохи
+        виходити за фото в межах запасу кружечків; звичайний старт — ні.
         """
-        self._crop_rect = [self._clamp_crop_point(point) for point in corners]
+        clamp = self._clamp_to_image if allow_outside else self._clamp_crop_point
+        self._crop_rect = [clamp(point) for point in corners]
         self._crop_ready = True
         # TODO2 крок 5.3: скидання стану перспективи на нову hover-сесію
         self._persp_detached = [False, False, False, False]
@@ -212,6 +222,40 @@ class ImageLabel(QLabel):
             self._crop_drag_idx = -1
         self.update()
 
+    # --- Авто-перспектива (оранжевий контур) ---
+
+    def set_auto_contour(self, points: list[QPoint]) -> None:
+        """Показує контур-пропозицію (координати зображення «До»).
+
+        Рамка кадрування і кружечки при цьому не змінюються: застосування
+        відбувається лише за кліком усередині контуру.
+        """
+        self._auto_contour.set(points)
+        self.update()
+
+    def clear_auto_contour(self) -> None:
+        """Прибирає контур без застосування."""
+        if self._auto_contour.is_visible():
+            self._auto_contour.clear()
+            self.update()
+
+    def get_auto_contour(self) -> list[QPoint]:
+        """Поточний контур (координати зображення) або порожній список."""
+        return self._auto_contour.get()
+
+    def set_perspective_points_detached(self, points: list[QPoint]) -> None:
+        """Ставить кружечки перспективи одразу відв'язаними від рамки.
+
+        `_crop_rect` не чіпає — рамку викликач установлює окремо
+        (`set_crop_rect` першим, потім цей метод, бо `set_crop_rect`
+        скидає detached).
+        """
+        if len(points) != CORNER_COUNT:
+            return
+        self._persp_points = [self._clamp_to_image(QPoint(p)) for p in points]
+        self._persp_detached = [True] * CORNER_COUNT
+        self.update()
+
     # --- Qt events ---
 
     def resizeEvent(self, event):
@@ -224,6 +268,8 @@ class ImageLabel(QLabel):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # Оранжевий контур-пропозиція авто-перспективи (під хендлами)
+        self._auto_contour.draw(painter, self._img_to_widget)
         # TODO2 крок 4.2: хендли прямокутного кадрування (кутові дужки)
         if self._crop_ready and len(self._crop_rect) == CORNER_COUNT:
             self._draw_crop_handles(painter)
@@ -285,10 +331,12 @@ class ImageLabel(QLabel):
                     and img_pt != self._persp_point_drag_snapshot
                 ):
                     # Саме переміщення, а не натискання, від'єднує кружечок
-                    # від crop-рамки. Crop-рамка при цьому не змінюється.
+                    # від crop-рамки. Рамка підтягується під задіяні кружечки.
                     self._persp_drag_moved = True
                     self._persp_detached[self._persp_drag_idx] = True
-                self._persp_points[self._persp_drag_idx] = self._clamp_persp_point_to_crop(img_pt)
+                    self._cancel_auto_contour_if_visible()
+                self._persp_points[self._persp_drag_idx] = self._clamp_to_image(img_pt)
+                self._snap_crop_rect_to_detached()
                 self.update()
                 # Навмисно НЕ викликаємо _sync_linked_persp_points() тут:
                 # кружечок уже _persp_detached[i] = True, і синхронізація
@@ -305,6 +353,7 @@ class ImageLabel(QLabel):
                     and img_pt != self._crop_rect_drag_snapshot[self._crop_drag_idx]
                 ):
                     self._crop_drag_moved = True
+                    self._cancel_auto_contour_if_visible()
                 self._apply_crop_drag(img_pt)
             return
         if self._edit_mode and self._drag_idx >= 0:
@@ -339,6 +388,7 @@ class ImageLabel(QLabel):
                 if (pos - dp).manhattanLength() <= PERSP_HANDLE_HIT_TOLERANCE:
                     self._persp_point_drag_snapshot = QPoint(self._persp_points[i])
                     self._persp_detached_drag_snapshot = self._persp_detached[i]
+                    self._persp_crop_rect_drag_snapshot = list(self._crop_rect)
                     self._persp_drag_idx = i
                     self._persp_drag_moved = False
                     self.update()
@@ -355,27 +405,34 @@ class ImageLabel(QLabel):
                     self.update()
                     return
             self._crop_drag_idx = -1
+        # Оранжевий контур: клік усередині — запам'ятовуємо для підтвердження
+        self._auto_contour_press_inside = (
+            self._auto_contour.is_visible()
+            and self._auto_contour.contains(event.pos(), self._img_to_widget)
+        )
 
     def mouseReleaseEvent(self, event):
         self._drag_idx = -1
         # TODO2 крок 5.7: завершення drag кружечка перспективи
         if self._persp_drag_idx >= 0:
             if not self._persp_drag_moved and self._persp_point_drag_snapshot is not None:
-                # Просте торкання кружечка не є дією редагування.
-                if self._persp_point_drag_snapshot is not None:
-                    self._persp_points[self._persp_drag_idx] = QPoint(
-                        self._persp_point_drag_snapshot
-                    )
+                # Просте торкання кружечка не є дією редагування — відкат.
+                self._persp_points[self._persp_drag_idx] = QPoint(
+                    self._persp_point_drag_snapshot
+                )
                 if self._persp_detached_drag_snapshot is not None:
                     self._persp_detached[self._persp_drag_idx] = (
                         self._persp_detached_drag_snapshot
                     )
+                if self._persp_crop_rect_drag_snapshot is not None:
+                    self._crop_rect = list(self._persp_crop_rect_drag_snapshot)
             else:
                 self._crop_session_dirty = True
                 self.persp_points_changed_hover.emit(list(self._persp_points))
             self._persp_drag_idx = -1
             self._persp_point_drag_snapshot = None
             self._persp_detached_drag_snapshot = None
+            self._persp_crop_rect_drag_snapshot = None
             self._persp_drag_moved = False
         # TODO2 крок 4.5: завершення drag хендла кадрування
         if self._crop_drag_idx >= 0:
@@ -388,6 +445,12 @@ class ImageLabel(QLabel):
             self._crop_drag_idx = -1
             self._crop_rect_drag_snapshot = None
             self._crop_drag_moved = False
+        # Клік усередині оранжевого контуру — підтвердження авто-перспективи
+        if self._auto_contour_press_inside:
+            self._auto_contour_press_inside = False
+            if self._auto_contour.contains(event.pos(), self._img_to_widget):
+                self.auto_contour_clicked.emit(self.get_auto_contour())
+                self.clear_auto_contour()
         if self._edit_mode and len(self._points) == CORNER_COUNT:
             self.points_released.emit(list(self._points))
 
@@ -443,7 +506,10 @@ class ImageLabel(QLabel):
         self._persp_drag_idx = -1
         self._persp_point_drag_snapshot = None
         self._persp_detached_drag_snapshot = None
+        self._persp_crop_rect_drag_snapshot = None
         self._persp_drag_moved = False
+        self._auto_contour.clear()
+        self._auto_contour_press_inside = False
         self._crop_session_dirty = False
 
     def _abort_crop_session_due_to_resize(self) -> None:
@@ -464,12 +530,15 @@ class ImageLabel(QLabel):
             self._persp_points[persp_idx] = QPoint(self._persp_point_drag_snapshot)
             if self._persp_detached_drag_snapshot is not None:
                 self._persp_detached[persp_idx] = self._persp_detached_drag_snapshot
+            if self._persp_crop_rect_drag_snapshot is not None:
+                self._crop_rect = list(self._persp_crop_rect_drag_snapshot)
 
         self._crop_drag_idx = -1
         self._persp_drag_idx = -1
         self._crop_rect_drag_snapshot = None
         self._persp_point_drag_snapshot = None
         self._persp_detached_drag_snapshot = None
+        self._persp_crop_rect_drag_snapshot = None
 
         # Варіант A: повністю відкидаємо незавершену hover-crop сесію.
         self._crop_rect = []
@@ -479,6 +548,8 @@ class ImageLabel(QLabel):
         self._crop_ready = False
         self._crop_session_dirty = False
         self._crop_rect_requested_for_current_image = False
+        self._auto_contour.clear()
+        self._auto_contour_press_inside = False
 
         self._hover_hide_timer.stop()
         self.unsetCursor()
@@ -505,18 +576,25 @@ class ImageLabel(QLabel):
             list(self._persp_detached),
         )
 
-    def _clamp_persp_point_to_crop(self, point: QPoint) -> QPoint:
-        """Обмежує dragged perspective point межами crop-рамки."""
-        if len(self._crop_rect) != CORNER_COUNT:
-            return self._clamp_to_image(point)
-        x_min = min(p.x() for p in self._crop_rect)
-        x_max = max(p.x() for p in self._crop_rect)
-        y_min = min(p.y() for p in self._crop_rect)
-        y_max = max(p.y() for p in self._crop_rect)
-        return QPoint(
-            max(x_min, min(x_max, point.x())),
-            max(y_min, min(y_max, point.y())),
+    def _cancel_auto_contour_if_visible(self) -> None:
+        """Прибирає контур-пропозицію при першому реальному русі хендла."""
+        if not self._auto_contour.is_visible():
+            return
+        self.clear_auto_contour()
+        self.auto_contour_cancelled.emit()
+
+    def _snap_crop_rect_to_detached(self) -> None:
+        """Підтягує рамку під задіяні (detached) кружечки.
+
+        Правило в чистому модулі `preview_crop_rules`; тут лише застосування
+        до стану та перерахунок прив'язаних кружечків.
+        """
+        if len(self._crop_rect) != CORNER_COUNT or not self._persp_points:
+            return
+        self._crop_rect = snap_crop_rect_to_detached(
+            self._crop_rect, self._persp_points, self._persp_detached, CROP_MIN_SIZE_PX
         )
+        self._sync_linked_persp_points()
 
     def reset_crop_session(self) -> None:
         """Завершує hover-сесію без повторного сигналу коміту."""
