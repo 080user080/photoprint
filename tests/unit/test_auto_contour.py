@@ -266,9 +266,10 @@ class TestPerspDragSnapEvents:
         assert label._crop_session_dirty is True
 
     def test_circle_clamp_allows_margin_outside_photo(self, label):
-        # Кружечок може трохи вийти за фото: кламп — запас ±20%, не межі фото
-        assert label._clamp_to_image(QPoint(-25, -20)) == QPoint(-20, -16)
-        assert label._clamp_to_image(QPoint(120, 95)) == QPoint(119, 95)
+        # Кружечок може трохи вийти за фото: кламп — запас ±5%, не межі фото.
+        # Для 100x80: margin_x=int(100*0.05)=5, margin_y=int(80*0.05)=4.
+        assert label._clamp_to_image(QPoint(-25, -20)) == QPoint(-5, -4)
+        assert label._clamp_to_image(QPoint(120, 95)) == QPoint(104, 83)
 
     def test_tap_no_move_rolls_back_frame(self, label):
         # Торкання кружечка без руху: стан повністю відкочується —
@@ -314,11 +315,14 @@ class TestDetachedPointsAndOutside:
         assert label._crop_rect[0] == QPoint(0, 0)
 
     def test_set_crop_rect_allow_outside_keeps_margin(self, label):
+        # allow_outside бере запас кружечків (±5%), а не «тільки всередині
+        # фото»: точка за фото, але в межах запасу, лишається (на відміну від
+        # дефолтного клампінгу в _crop_rect[0] == (0,0)).
         label.set_crop_rect(
-            [QPoint(-5, -5), QPoint(50, -5), QPoint(50, 50), QPoint(-5, 50)],
+            [QPoint(-3, -2), QPoint(50, -5), QPoint(50, 50), QPoint(-5, 50)],
             allow_outside=True,
         )
-        assert label._crop_rect[0] == QPoint(-5, -5)
+        assert label._crop_rect[0] == QPoint(-3, -2)
 
     def test_crop_state_reflects_detached_corners(self, label):
         _setup_crop(label)

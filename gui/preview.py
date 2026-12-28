@@ -807,9 +807,10 @@ class ImageLabel(QLabel):
         )
 
     def _clamp_to_image(self, pt: QPoint) -> QPoint:
-        # Дозволяємо точки виходити за межі зображення на 20%
-        margin_x = int(self._img_w * 0.2)
-        margin_y = int(self._img_h * 0.2)
+        # Запас виходу за межі зображення: ±5% (межа кружечків; рамка
+        # авто-перспективи слідує тим самим запасом).
+        margin_x = int(self._img_w * 0.05)
+        margin_y = int(self._img_h * 0.05)
         x = max(-margin_x, min(pt.x(), self._img_w - 1 + margin_x))
         y = max(-margin_y, min(pt.y(), self._img_h - 1 + margin_y))
         return QPoint(x, y)
