@@ -22,10 +22,10 @@ def qapp():
 
 
 def _make_slider(qapp, min_val, max_val, default, width=216):
-    from gui.slider_line import SliderLine
+    from gui.slider_line import SliderLine, WIDGET_HEIGHT
 
     slider = SliderLine(min_val, max_val, default)
-    slider.resize(width, 24)
+    slider.resize(width, WIDGET_HEIGHT)
     slider.show()
     qapp.processEvents()
     return slider
@@ -173,3 +173,47 @@ def test_controls_panel_contrast_pressed_released(qapp):
 
     assert pressed == [1]
     assert released == [1]
+
+
+def test_thicker_line_and_plain_cursor(qapp):
+    from gui.slider_line import LINE_THICKNESS
+
+    slider = _make_slider(qapp, -1.0, 1.0, 0.0)
+    assert LINE_THICKNESS == pytest.approx(15.0)
+    assert slider._track_rect().height() == pytest.approx(LINE_THICKNESS)
+    # Курсор не змінюємо — лишається звичайна стрілка
+    assert slider.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+
+def test_outline_shown_while_editing(qapp):
+    from gui.slider_line import OUTLINE_COLOR
+
+    slider = _make_slider(qapp, -1.0, 1.0, 0.0)
+    # Попередні тести могли лишити фокус/наведення — прибираємо для чистого стану
+    slider.clearFocus()
+    slider._hovered = False
+    slider.update()
+    qapp.processEvents()
+    assert slider._show_outline() is False
+
+    outline = slider._outline_rect()
+    x = int(outline.center().x())
+
+    def _outline_drawn() -> bool:
+        # Шукаємо темний піксель обводки біля верхньої межі прямокутника
+        image = slider.grab().toImage()
+        y0 = int(outline.top())
+        for y in range(y0 - 2, y0 + 3):
+            color = image.pixelColor(x, y)
+            if color.red() < 60 and color.green() < 60 and color.blue() < 60 and color.alpha() > 200:
+                return True
+        return False
+
+    assert _outline_drawn() is False
+
+    # Фокус (редагування з клавіатури) — обводка з'являється
+    slider.setFocus()
+    qapp.processEvents()
+    assert slider._show_outline() is True
+    assert _outline_drawn() is True
+    assert OUTLINE_COLOR.lightness() < 60

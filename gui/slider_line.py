@@ -4,20 +4,23 @@
 
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF
-from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QPaintEvent, QMouseEvent, QKeyEvent, QWheelEvent
+from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF, QEvent
+from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QPaintEvent, QMouseEvent, QKeyEvent, QWheelEvent, QEnterEvent, QFocusEvent
 from PyQt6.QtWidgets import QWidget
 
 # Візуальні константи (логічні пікселі; на HiDPI QPainter сам домножує на DPR)
-LINE_THICKNESS = 12.0
-WIDGET_HEIGHT = 24
+LINE_THICKNESS = 15.0
+WIDGET_HEIGHT = 28
 TRACK_MARGIN = 8.0
-HANDLE_RADIUS = 7.0
+HANDLE_RADIUS = 8.0
+OUTLINE_PADDING = 4.0
+OUTLINE_WIDTH = 2.0
 
 TRACK_COLOR = QColor("#D9DEE6")
 FILL_COLOR = QColor("#4A7FC1")
 ZERO_TICK_COLOR = QColor("#8A94A6")
 HANDLE_FILL_COLOR = QColor("#FFFFFF")
+OUTLINE_COLOR = QColor("#111111")
 
 DEFAULT_SCALE = 100
 
@@ -53,10 +56,11 @@ class SliderLine(QWidget):
         self._max_raw = round(max_val * scale)
         self._raw = self._clamp_raw(round(default * scale))
         self._dragging = False
+        self._hovered = False
 
         self.setFixedHeight(WIDGET_HEIGHT)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        # Курсор не змінюємо: лишається звичайна стрілка, редагування показує обводка
 
     # --- значення ---
 
@@ -88,6 +92,13 @@ class SliderLine(QWidget):
         thickness = LINE_THICKNESS
         top = (self.height() - thickness) / 2.0
         return QRectF(TRACK_MARGIN, top, max(0.0, self.width() - 2 * TRACK_MARGIN), thickness)
+
+    def _show_outline(self) -> bool:
+        # Обводка навколо слайдера, коли його редагують: тягнуть мишею, навели або сфокусували
+        return self._dragging or self._hovered or self.hasFocus()
+
+    def _outline_rect(self) -> QRectF:
+        return self._track_rect().adjusted(-OUTLINE_PADDING, -OUTLINE_PADDING, OUTLINE_PADDING, OUTLINE_PADDING)
 
     def _zero_fraction(self) -> float:
         span = self._max_val - self._min_val
@@ -148,6 +159,16 @@ class SliderLine(QWidget):
             painter.drawLine(QPointF(zero_x, rect.top()), QPointF(zero_x, rect.bottom()))
             painter.setPen(Qt.PenStyle.NoPen)
 
+        # Контрастна обводка навколо слайдера, коли його редагують
+        if self._show_outline():
+            outline = self._outline_rect()
+            outline_path = QPainterPath()
+            radius = outline.height() / 2.0
+            outline_path.addRoundedRect(outline, radius, radius)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(OUTLINE_COLOR, OUTLINE_WIDTH))
+            painter.drawPath(outline_path)
+
         # Ручка — маленьке коло в точці значення
         painter.setBrush(QBrush(HANDLE_FILL_COLOR))
         painter.setPen(QPen(FILL_COLOR, 2.0))
@@ -155,6 +176,24 @@ class SliderLine(QWidget):
         painter.end()
 
     # --- миша ---
+
+    def enterEvent(self, event: QEnterEvent) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        self.update()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        self.update()
+        super().focusOutEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
