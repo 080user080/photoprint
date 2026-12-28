@@ -14,6 +14,7 @@ from gui import preview_draw
 from gui.preview_auto_contour import AutoContourOverlay
 from gui.preview_crop_rules import snap_crop_rect_to_detached
 from gui.preview_draw import LINE_ALPHA, LINE_WIDTH, SHADOW_ALPHA, SHADOW_OFFSET
+from gui.preview_edge_snap import snap_point_to_edges
 
 # Константи для ImageLabel
 POINT_RADIUS = 12
@@ -339,7 +340,7 @@ class ImageLabel(QLabel):
                     self._persp_drag_moved = True
                     self._persp_detached[self._persp_drag_idx] = True
                     self._cancel_auto_contour_if_visible()
-                self._persp_points[self._persp_drag_idx] = self._clamp_to_image(img_pt)
+                self._persp_points[self._persp_drag_idx] = self._snap_handle_to_edges(self._clamp_to_image(img_pt))
                 self._snap_crop_rect_to_detached()
                 self.update()
                 # Навмисно НЕ викликаємо _sync_linked_persp_points() тут:
@@ -358,7 +359,7 @@ class ImageLabel(QLabel):
                 ):
                     self._crop_drag_moved = True
                     self._cancel_auto_contour_if_visible()
-                self._apply_crop_drag(img_pt)
+                self._apply_crop_drag(self._snap_handle_to_edges(img_pt))
             return
         if self._edit_mode and self._drag_idx >= 0:
             img_pt = self._widget_to_img(event.pos())
@@ -599,6 +600,12 @@ class ImageLabel(QLabel):
             self._crop_rect, self._persp_points, self._persp_detached, CROP_MIN_SIZE_PX
         )
         self._sync_linked_persp_points()
+
+    def _snap_handle_to_edges(self, pt: QPoint) -> QPoint:
+        """Прилипає хендл до країв зображення під час drag (gui.preview_edge_snap)."""
+        rect = self._img_rect()
+        scale = rect.width() / max(self._img_w, 1) if rect else 0.0
+        return snap_point_to_edges(pt, self._img_w, self._img_h, scale)
 
     def reset_crop_session(self) -> None:
         """Завершує hover-сесію без повторного сигналу коміту."""
