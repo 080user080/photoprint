@@ -30,6 +30,12 @@ def test_defaults_without_section():
         assert s["six_grid_contrast_sharpen_low"] == app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW
         assert s["six_grid_contrast_sharpen_high"] == app_settings.DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH
         assert s["six_grid_autofix_sharpen_strength"] == app_settings.DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH
+        # Extras тайтлів: старий INI без ключів — порожні рядки (немає extras)
+        assert s["six_grid_sharpen_extras"] == ""
+        assert s["six_grid_contrast_sharpen_extras"] == ""
+        assert s["six_grid_contrast_extras"] == ""
+        assert s["six_grid_blur_extras"] == ""
+        assert s["six_grid_autofix_extras"] == ""
     finally:
         os.unlink(path)
 
@@ -58,6 +64,10 @@ def test_roundtrip_all_keys():
             "six_grid_contrast_sharpen_low": 2.0,
             "six_grid_contrast_sharpen_high": 98.0,
             "six_grid_autofix_sharpen_strength": 0.65,
+            "six_grid_sharpen_extras": "brightness=0.3;grayscale=1",
+            "six_grid_contrast_extras": "hdr_strength=0.5",
+            "six_grid_blur_extras": "shadow_highlight=1.0",
+            "six_grid_autofix_extras": "contrast=-0.2",
         }
         app_settings.save(settings, path)
         loaded = app_settings.load(path)

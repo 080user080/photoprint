@@ -116,6 +116,12 @@ DEFAULT_SIX_GRID_AUTOFIX_CONTRAST = 0.15
 DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW = 5.0
 DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH = 95.0
 DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH = 0.4
+# Extras тайтлів (рядок вигляду "brightness=0.3;grayscale=1"; порожньо = немає)
+DEFAULT_SIX_GRID_SHARPEN_EXTRAS = ""
+DEFAULT_SIX_GRID_CONTRAST_SHARPEN_EXTRAS = ""
+DEFAULT_SIX_GRID_CONTRAST_EXTRAS = ""
+DEFAULT_SIX_GRID_BLUR_EXTRAS = ""
+DEFAULT_SIX_GRID_AUTOFIX_EXTRAS = ""
 
 # Константи для вигляду
 DEFAULT_BACKGROUND_COLOR = "#E8E8E8"
@@ -230,6 +236,11 @@ def load(path=None) -> dict:
         "six_grid_blur_sharpen_strength":   six_grid.getfloat("blur_sharpen_strength",     fallback=DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH) if six_grid else DEFAULT_SIX_GRID_BLUR_SHARPEN_STRENGTH,
         "six_grid_autofix_contrast":        six_grid.getfloat("autofix_contrast",          fallback=DEFAULT_SIX_GRID_AUTOFIX_CONTRAST) if six_grid else DEFAULT_SIX_GRID_AUTOFIX_CONTRAST,
         "six_grid_autofix_sharpen_strength": _sg_autofix_sharpen,
+        "six_grid_sharpen_extras":           six_grid.get("sharpen_extras",           fallback=DEFAULT_SIX_GRID_SHARPEN_EXTRAS) if six_grid else DEFAULT_SIX_GRID_SHARPEN_EXTRAS,
+        "six_grid_contrast_sharpen_extras":  six_grid.get("contrast_sharpen_extras",  fallback=DEFAULT_SIX_GRID_CONTRAST_SHARPEN_EXTRAS) if six_grid else DEFAULT_SIX_GRID_CONTRAST_SHARPEN_EXTRAS,
+        "six_grid_contrast_extras":          six_grid.get("contrast_extras",          fallback=DEFAULT_SIX_GRID_CONTRAST_EXTRAS) if six_grid else DEFAULT_SIX_GRID_CONTRAST_EXTRAS,
+        "six_grid_blur_extras":              six_grid.get("blur_extras",              fallback=DEFAULT_SIX_GRID_BLUR_EXTRAS) if six_grid else DEFAULT_SIX_GRID_BLUR_EXTRAS,
+        "six_grid_autofix_extras":           six_grid.get("autofix_extras",           fallback=DEFAULT_SIX_GRID_AUTOFIX_EXTRAS) if six_grid else DEFAULT_SIX_GRID_AUTOFIX_EXTRAS,
         "worker_threads": cfg.getint(
             "processing", "worker_threads",
             fallback=DEFAULT_WORKER_THREADS
@@ -357,6 +368,11 @@ def save(settings: dict, path=None):
         "contrast_sharpen_low": str(settings.get("six_grid_contrast_sharpen_low", DEFAULT_SIX_GRID_CONTRAST_SHARPEN_LOW)),
         "contrast_sharpen_high": str(settings.get("six_grid_contrast_sharpen_high", DEFAULT_SIX_GRID_CONTRAST_SHARPEN_HIGH)),
         "autofix_sharpen_strength": str(settings.get("six_grid_autofix_sharpen_strength", DEFAULT_SIX_GRID_AUTOFIX_SHARPEN_STRENGTH)),
+        "sharpen_extras": str(settings.get("six_grid_sharpen_extras", DEFAULT_SIX_GRID_SHARPEN_EXTRAS)),
+        "contrast_sharpen_extras": str(settings.get("six_grid_contrast_sharpen_extras", DEFAULT_SIX_GRID_CONTRAST_SHARPEN_EXTRAS)),
+        "contrast_extras": str(settings.get("six_grid_contrast_extras", DEFAULT_SIX_GRID_CONTRAST_EXTRAS)),
+        "blur_extras": str(settings.get("six_grid_blur_extras", DEFAULT_SIX_GRID_BLUR_EXTRAS)),
+        "autofix_extras": str(settings.get("six_grid_autofix_extras", DEFAULT_SIX_GRID_AUTOFIX_EXTRAS)),
     }
 
     target = _get_path(path)
