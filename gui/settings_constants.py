@@ -146,6 +146,7 @@ PIPELINE_STEPS_FIXED_ORDER = [
 # === Список розділів ===
 SECTIONS = [
     ("autofix",      "Auto Fix"),
+    ("perspective",  "Перспектива"),
     ("shadowremove", "Видалення тіней"),
     ("universal",    "Універсальна кнопка"),
     ("classify",     "Класифікація"),

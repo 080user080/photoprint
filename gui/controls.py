@@ -110,9 +110,10 @@ class ControlsPanel(QWidget):
     perspective_reset_clicked  = pyqtSignal()
     reset_all_clicked         = pyqtSignal()
 
-    def __init__(self, parent: Optional[QWidget] = None):
+    def __init__(self, parent: Optional[QWidget] = None, hide_perspective_buttons: bool = False):
         super().__init__(parent)
         self._build_ui()
+        self.set_perspective_buttons_visible(not hide_perspective_buttons)
 
     def _group_style(self) -> str:
         return (
@@ -188,17 +189,17 @@ class ControlsPanel(QWidget):
         self._cb_bw.toggled.connect(self._on_grayscale_toggled)
         misc_row.addWidget(self._cb_bw)
 
-        btn_pa = QPushButton("Авто-перспектива")
-        btn_pa.setObjectName("btn_persp_auto")
-        btn_pa.setStyleSheet("background:#6B8E23; color:white; border:none; border-radius:3px; padding:5px 10px; font-size:12px;")
-        btn_pa.clicked.connect(self.perspective_auto_clicked)
-        misc_row.addWidget(btn_pa)
+        self._btn_persp_auto = QPushButton("Авто-перспектива")
+        self._btn_persp_auto.setObjectName("btn_persp_auto")
+        self._btn_persp_auto.setStyleSheet("background:#6B8E23; color:white; border:none; border-radius:3px; padding:5px 10px; font-size:12px;")
+        self._btn_persp_auto.clicked.connect(self.perspective_auto_clicked)
+        misc_row.addWidget(self._btn_persp_auto)
 
-        btn_pm = QPushButton("Ручна перспектива")
-        btn_pm.setObjectName("btn_persp_manual")
-        btn_pm.setStyleSheet("background:#6B8E23; color:white; border:none; border-radius:3px; padding:5px 10px; font-size:12px;")
-        btn_pm.clicked.connect(self.perspective_manual_clicked)
-        misc_row.addWidget(btn_pm)
+        self._btn_persp_manual = QPushButton("Ручна перспектива")
+        self._btn_persp_manual.setObjectName("btn_persp_manual")
+        self._btn_persp_manual.setStyleSheet("background:#6B8E23; color:white; border:none; border-radius:3px; padding:5px 10px; font-size:12px;")
+        self._btn_persp_manual.clicked.connect(self.perspective_manual_clicked)
+        misc_row.addWidget(self._btn_persp_manual)
 
         btn_persp_reset = QPushButton("Скинути перспективу")
         btn_persp_reset.setObjectName("btn_persp_reset")
@@ -270,3 +271,7 @@ class ControlsPanel(QWidget):
 
     def set_shadow_highlight(self, v: float, silent: bool = True) -> None:
         self._shadow_highlight.set_value(v, silent=silent)
+
+    def set_perspective_buttons_visible(self, visible: bool) -> None:
+        self._btn_persp_auto.setVisible(visible)
+        self._btn_persp_manual.setVisible(visible)

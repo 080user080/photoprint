@@ -110,6 +110,7 @@ def _make_window(qapp):
     w._auto_persp_done_reference = None
     w._auto_persp_done_base_id = None
     w._auto_persp_contour_base = None
+    w._settings = {"auto_detect_perspective_enabled": True}
     statuses = []
     w._set_status = lambda msg: statuses.append(msg)
     w._statuses = statuses
@@ -177,6 +178,25 @@ class TestMaybeStartDetect:
         aps.maybe_start_detect(w)
         assert started == [False]
 
+    def test_skips_when_auto_detect_disabled(self, qapp, monkeypatch):
+        w = _make_window(qapp)
+        w._settings = {"auto_detect_perspective_enabled": False}
+        started = []
+        monkeypatch.setattr(aps, "_start_detection",
+                            lambda window, immediate: started.append(immediate))
+        aps.maybe_start_detect(w)
+        assert started == []
+
+    def test_skips_when_setting_absent(self, qapp, monkeypatch):
+        # Старий словник налаштувань без ключа: авто-пошук вимкнено
+        w = _make_window(qapp)
+        w._settings = {}
+        started = []
+        monkeypatch.setattr(aps, "_start_detection",
+                            lambda window, immediate: started.append(immediate))
+        aps.maybe_start_detect(w)
+        assert started == []
+
 
 # ---------------------------------------------------------------------------
 # on_auto_button
@@ -206,6 +226,21 @@ class TestAutoButton:
         aps.on_auto_button(w)
         assert requested == [True]   # сесії ще немає — ініціюємо
         assert started == [True]     # пошук негайний
+
+    def test_button_works_when_auto_detect_disabled(self, qapp, monkeypatch):
+        # Вимкнений авто-пошук не блокує ручний запуск кнопкою
+        from gui.preview import ImageLabel
+        w = _make_window(qapp)
+        w._settings = {"auto_detect_perspective_enabled": False}
+        label = ImageLabel()
+        label.set_image(np.zeros((50, 60, 3), dtype=np.uint8))
+        w._preview = type("P", (), {"_before": label})()
+        w._on_crop_session_requested = lambda: None
+        started = []
+        monkeypatch.setattr(aps, "_start_detection",
+                            lambda window, immediate: started.append(immediate))
+        aps.on_auto_button(w)
+        assert started == [True]
 
     def test_active_session_skips_request(self, qapp, monkeypatch):
         from gui.preview import ImageLabel

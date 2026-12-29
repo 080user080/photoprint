@@ -24,7 +24,14 @@ def _corners_to_before_pts(window, source, corners):
 
 
 def maybe_start_detect(window) -> None:
-    """Авто-пошук на старті crop-сесії: один раз для незміненого джерела."""
+    """Авто-пошук на старті crop-сесії: один раз для незміненого джерела.
+
+    Працює лише коли увімкнено налаштування авто-перспективи; кнопка
+    «Авто-перспектива» (on_auto_button) лишається ручним запуском.
+    """
+    settings = getattr(window, "_settings", None) or {}
+    if not settings.get("auto_detect_perspective_enabled", False):
+        return
     if window._base is None:
         return
     if getattr(window, "_crop_detection_in_progress", False):

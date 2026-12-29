@@ -57,6 +57,7 @@
 - `settings_autosharp_page.py` — Сторінка налаштувань авто-різкості.
 - `settings_classify_page.py` — Сторінка налаштувань класифікації документів.
 - `settings_constants.py` — Константи вікна налаштувань: діапазони полів, пресети стратегій, розділи.
+- `settings_perspective_page.py` — Сторінка налаштувань перспективи.
 - `settings_six_grid_page.py` — Сторінка налаштувань режиму перегляду «шість квадратів».
 - `settings_tests_page.py` — Сторінка налаштувань тестових зображень.
 - `settings_window.py` — Вікно налаштувань — відображає і редагує settings.ini.
@@ -107,8 +108,8 @@
 Технічний борг (tests/file_size_allowlist.txt), за спаданням розміру:
 - `gui/main_window.py` — 1833 рядків — потрібна декомпозиція
 - `processing/perspective.py` — 1308 рядків — потрібна декомпозиція
-- `gui/settings_window.py` — 949 рядків — потрібна декомпозиція
 - `gui/preview.py` — 942 рядків — потрібна декомпозиція
+- `gui/settings_window.py` — 937 рядків — потрібна декомпозиція
 - `processing/pipeline.py` — 892 рядків — потрібна декомпозиція
 - `processing/shadow_remove.py` — 606 рядків — потрібна декомпозиція
 - `processing/diagnostics.py` — 437 рядків

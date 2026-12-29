@@ -344,7 +344,7 @@ def build_controls_panel(window, center):
     buttons_row.addWidget(btn_settings)
 
     # Слайдери в два ряди
-    window._controls = ControlsPanel()
+    window._controls = ControlsPanel(hide_perspective_buttons=window._settings.get("perspective_buttons_hidden", False))
     window._controls.changed.connect(window._on_controls_changed)
     window._controls.slider_pressed.connect(window._on_slider_pressed)
     window._controls.slider_released.connect(window._on_slider_released)
@@ -358,6 +358,9 @@ def build_controls_panel(window, center):
     # «Ручна перспектива» відв'язана: новий потік працює через crop-інструмент
     # (план авто_перспектива.md, Крок 5). Метод і кнопку не видаляємо.
     window._controls.perspective_reset_clicked.connect(window._do_persp_reset)
+    window._settings_win.settings_saved.connect(
+        lambda s: window._controls.set_perspective_buttons_visible(not s.get("perspective_buttons_hidden", False))
+    )
     window._controls.reset_all_clicked.connect(window._do_reset_all)
 
     controls_layout.addLayout(mode_row)

@@ -18,6 +18,7 @@ from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
 from gui.settings_autosharp_page import build_autosharp_page
 from gui.settings_classify_page import build_classify_page
+from gui.settings_perspective_page import apply_perspective, build_perspective_page, collect_perspective
 from gui.settings_six_grid_page import apply_six_grid, build_six_grid_page, collect_six_grid
 from gui.settings_tests_page import build_tests_page
 
@@ -108,6 +109,7 @@ class SettingsWindow(QWidget):
 
         # Сторінки
         self._stack.addWidget(_make_scroll_page(self._page_autofix()))
+        self._stack.addWidget(_make_scroll_page(build_perspective_page(self)))
         self._stack.addWidget(_make_scroll_page(self._page_shadow_remove()))
         self._stack.addWidget(_make_scroll_page(self._page_universal_button()))
         self._stack.addWidget(_make_scroll_page(self._page_classify()))
@@ -845,6 +847,7 @@ class SettingsWindow(QWidget):
 
         # Режим «шість квадратів»
         apply_six_grid(self, s)
+        apply_perspective(self, s)
 
     def _collect_settings(self) -> dict:
         result = {
@@ -916,6 +919,7 @@ class SettingsWindow(QWidget):
             "test_images_folder": self._edit_test_folder.text().strip(),
         }
         result.update(collect_six_grid(self))
+        result.update(collect_perspective(self))
         return result
 
     def _save(self):

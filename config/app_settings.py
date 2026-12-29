@@ -55,6 +55,8 @@ DEFAULT_JPG_QUALITY = 95
 DEFAULT_OUTPUT_COLOR_MODE = "auto"  # auto / color / grayscale / binary
 DEFAULT_PRINTER_NAME = "priPrinter"
 DEFAULT_PARTIAL_PERSPECTIVE = False  # PRIO 2: часткова перспектива
+DEFAULT_AUTO_DETECT_PERSPECTIVE_ENABLED = False  # авто-пошук кутів при старті кадрування
+DEFAULT_PERSPECTIVE_BUTTONS_HIDDEN = False       # ховати кнопки перспективи на панелі
 DEFAULT_MINIMIZE_TO_TRAY = False      # PRIO 9: трей-режим
 DEFAULT_AUTOFIX_CONTRAST = 0.15
 DEFAULT_CONTRAST_MODE = "linear"   # "linear", "percentile", "s_curve", "adaptive"
@@ -174,6 +176,8 @@ def load(path=None) -> dict:
         "hdr_in_autofix":    cfg.getboolean("processing", "hdr_in_autofix",    fallback=True),
         "auto_brightness_enabled": cfg.getboolean("processing", "auto_brightness_enabled", fallback=False),
         "auto_perspective":  cfg.getboolean("processing", "auto_perspective",  fallback=False),
+        "auto_detect_perspective_enabled": cfg.getboolean("processing", "auto_detect_perspective_enabled", fallback=DEFAULT_AUTO_DETECT_PERSPECTIVE_ENABLED),
+        "perspective_buttons_hidden": cfg.getboolean("processing", "perspective_buttons_hidden", fallback=DEFAULT_PERSPECTIVE_BUTTONS_HIDDEN),
         "partial_perspective": cfg.getboolean("processing", "partial_perspective", fallback=DEFAULT_PARTIAL_PERSPECTIVE),
         "shadow_highlight_strength": cfg.getfloat("processing", "shadow_highlight_strength", fallback=DEFAULT_SHADOW_HIGHLIGHT_STRENGTH),
         "sharpen_strength":  cfg.getfloat("processing",  "sharpen_strength",   fallback=DEFAULT_SHARPEN_STRENGTH),
@@ -278,6 +282,8 @@ def save(settings: dict, path=None):
         "hdr_in_autofix":      str(settings.get("hdr_in_autofix",    True)).lower(),
         "auto_brightness_enabled": str(settings.get("auto_brightness_enabled", False)).lower(),
         "auto_perspective":    str(settings.get("auto_perspective", False)).lower(),
+        "auto_detect_perspective_enabled": str(settings.get("auto_detect_perspective_enabled", DEFAULT_AUTO_DETECT_PERSPECTIVE_ENABLED)).lower(),
+        "perspective_buttons_hidden": str(settings.get("perspective_buttons_hidden", DEFAULT_PERSPECTIVE_BUTTONS_HIDDEN)).lower(),
         "partial_perspective": str(settings.get("partial_perspective", DEFAULT_PARTIAL_PERSPECTIVE)).lower(),
         "shadow_highlight_strength": str(settings.get("shadow_highlight_strength", DEFAULT_SHADOW_HIGHLIGHT_STRENGTH)),
         "sharpen_strength":    str(settings.get("sharpen_strength", DEFAULT_SHARPEN_STRENGTH)),
