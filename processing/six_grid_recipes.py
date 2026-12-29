@@ -30,30 +30,24 @@ def _get(settings, key, default):
 
 
 def apply_sharpen(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
-    """Різкість із параметром six_grid_sharpen_strength."""
-    strength = _get(settings, "six_grid_sharpen_strength", 0.4)
+    """Різкість із параметром sharpen_strength (такий же, як у головному Автофікс)."""
+    strength = _get(settings, "sharpen_strength", 0.4)
     return pipeline.run_sharpen(image, strength=strength)
 
 
 def apply_contrast(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
-    """Авто-контраст із відсотками six_grid_contrast_low/high."""
-    return pipeline.run_auto_contrast(
+    """Конtrast через run_contrast_advanced з autofix_contrast / contrast_mode (як у головному Автофікс)."""
+    return pipeline.run_contrast_advanced(
         image,
-        percentile_low=_get(settings, "six_grid_contrast_low", 5.0),
-        percentile_high=_get(settings, "six_grid_contrast_high", 95.0),
+        value=_get(settings, "autofix_contrast", 0.15),
+        mode=_get(settings, "contrast_mode", "linear"),
     )
 
 
 def apply_contrast_sharpen(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
-    """Контраст + різкість: власні відсотки та власна сила (квадрат 5)."""
-    result = pipeline.run_auto_contrast(
-        image,
-        percentile_low=_get(settings, "six_grid_contrast_sharpen_low", 5.0),
-        percentile_high=_get(settings, "six_grid_contrast_sharpen_high", 95.0),
-    )
-    return pipeline.run_sharpen(
-        result, strength=_get(settings, "six_grid_contrast_sharpen_strength", 0.4)
-    )
+    """Контраст + різкість: спочатку авто-контраст, потім різкість (або параметри з налаштувань)."""
+    result = apply_contrast(image, settings)
+    return apply_sharpen(result, settings)
 
 
 def apply_blur_fix(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
@@ -87,16 +81,13 @@ def classify_doc_type(image: np.ndarray, settings: dict | None = None) -> str:
 
 
 def apply_autofix(image: np.ndarray, settings: dict | None = None) -> np.ndarray:
-    """Автофікс із контрастом six_grid_autofix_contrast та рештою налаштувань пайплайна.
-
-    Тип документа може бути навʼязаний ключем six_grid_forced_doc_type
-    (сесія сітки кладе туди тип, визначений на повному розмірі)."""
+    """Автофікс із тими ж параметрами, що й головний Автофікс (sharpen_strength, autofix_contrast тощо)."""
     result, _status, _log = pipeline.run_autofix(
         image,
-        sharpen_strength=_get(settings, "six_grid_autofix_sharpen_strength", 0.4),
-        use_perspective=_get(settings, "auto_perspective", False),
-        use_hdr=_get(settings, "hdr_in_autofix", True),
-        autofix_contrast=_get(settings, "six_grid_autofix_contrast", 0.15),
+        sharpen_strength=_get(settings, "sharpen_strength", 0.4),
+        use_perspective=_get(settings, "use_perspective", True),
+        use_hdr=_get(settings, "use_hdr", True),
+        autofix_contrast=_get(settings, "autofix_contrast", 0.15),
         contrast_mode=_get(settings, "contrast_mode", "linear"),
         doc_type=_get(settings, "six_grid_forced_doc_type", None),
         bw_binary=_get(settings, "bw_binary", False),

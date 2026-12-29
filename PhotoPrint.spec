@@ -4,7 +4,7 @@ block_cipher = None
 
 a = Analysis(
     ['main.py'],
-    pathex=['D:\\Python\\PRINTER_COPY'],
+    pathex=['D:\\Python\\Print_COPY'],
     binaries=[],
     datas=[
         ('models', 'models'),
