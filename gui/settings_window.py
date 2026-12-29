@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from config import app_settings
 from config.app_settings import DEFAULT_WORKER_THREADS
+from gui.settings_autosharp_page import build_autosharp_page
 from gui.settings_classify_page import build_classify_page
 from gui.settings_six_grid_page import apply_six_grid, build_six_grid_page, collect_six_grid
 from gui.settings_tests_page import build_tests_page
@@ -435,25 +436,8 @@ class SettingsWindow(QWidget):
 
     def _page_autosharp(self) -> QWidget:
         """Сторінка авто-різкості."""
-        box = QGroupBox("Авто-різкість")
-        box.setStyleSheet(GROUPBOX_STYLE)
-        form = QFormLayout(box)
-
-        self._spin_asharp_thresh = QDoubleSpinBox()
-        self._spin_asharp_thresh.setRange(AUTOSHARP_THRESH_MIN, AUTOSHARP_THRESH_MAX)
-        self._spin_asharp_thresh.setSingleStep(AUTOSHARP_THRESH_STEP)
-        self._spin_asharp_thresh.setDecimals(AUTOSHARP_THRESH_DECIMALS)
-        _set_spinbox_minw(self._spin_asharp_thresh)
-
-        self._spin_asharp_max = QDoubleSpinBox()
-        self._spin_asharp_max.setRange(AUTOSHARP_MAX_MIN, AUTOSHARP_MAX_MAX)
-        self._spin_asharp_max.setSingleStep(AUTOSHARP_MAX_STEP)
-        self._spin_asharp_max.setDecimals(AUTOSHARP_MAX_DECIMALS)
-        _set_spinbox_minw(self._spin_asharp_max)
-
-        form.addRow("Поріг Laplacian variance:",  self._spin_asharp_thresh)
-        form.addRow("Макс. сила різкості (0–1):", self._spin_asharp_max)
-
+        (box, self._spin_asharp_thresh,
+         self._spin_asharp_max) = build_autosharp_page(GROUPBOX_STYLE, SPINBOX_MIN_WIDTH)
         return box
 
     def _page_brightness_contrast(self) -> QWidget:
