@@ -256,15 +256,13 @@ class TestMouseReleasePersp:
 # ---------------------------------------------------------------------------
 
 class TestCropDragSyncPersp:
-    def test_linked_follows_crop_drag(self, label):
+    def test_linked_stays_when_crop_drag(self, label):
+        # Кружечка залишаються на місці при перетягуванні кута рамки.
         _setup_crop(label)
-        # Всі кружечки прив'язані
         label._crop_drag_idx = 0
         label._apply_crop_drag(QPoint(20, 20))
-        # Після drag TL(10,10)->(20,20): TR=(90,20) (ділить Y), BL=(20,70) (ділить X), BR=(90,70)
-        # Новий центр: x=(20+90+90+20)/4=55, y=(20+20+70+70)/4=45
-        # TL-кружечок: 20 + (55-20)*0.2 = 27, 20 + (45-20)*0.2 = 25
-        assert label._persp_points[0] == QPoint(27, 25)
+        # Кружечки не оновились — залишились початковими (зміщення 20% всередину)
+        assert label._persp_points[0] == QPoint(18, 16)
 
     def test_detached_does_not_follow(self, label):
         _setup_crop(label)

@@ -11,6 +11,7 @@ import numpy as np
 import cv2
 
 from gui import preview_draw
+from gui import persp_focus
 from gui.preview_auto_contour import AutoContourOverlay
 from gui.preview_crop_rules import snap_crop_rect_to_detached
 from gui.preview_draw import LINE_ALPHA, LINE_WIDTH, SHADOW_ALPHA, SHADOW_OFFSET
@@ -54,6 +55,10 @@ CROP_MIN_SIZE_PX = 40         # мінімальний розмір сторон
 # Константи для хендлів перспективи-кружечків (TODO2 крок 5)
 PERSP_HANDLE_INSET_RATIO = 0.20   # зміщення кружечка всередину від кута (частка діагоналі до центру)
 PERSP_HANDLE_HIT_TOLERANCE = 10   # зона влучання кліком (widget-пікселі)
+
+# Константи для підсвітки фокусу (кружечок або кут рамки)
+FOCUS_HIGHLIGHT_WIDTH = 3         # товщина лінії підсвітки (widget-пікселі)
+FOCUS_HIGHLIGHT_RADIUS_EXTRA = 4  # додатковий радіус підсвітки навколо елемента (widget-пікселі)
 
 # Константи для PreviewPanel
 LAYOUT_SPACING = 8
@@ -118,6 +123,8 @@ class ImageLabel(QLabel):
         self._persp_point_drag_snapshot: QPoint | None = None
         self._persp_detached_drag_snapshot: bool | None = None
         self._persp_drag_moved: bool = False
+        self._focus_element: str | None = None   # 'circle' | 'corner' | None
+        self._focus_index: int = -1              # індекс фокусного елемента
         self._persp_crop_rect_drag_snapshot: list[QPoint] | None = None
         self._auto_contour = AutoContourOverlay()
         self._auto_contour_press_inside: bool = False
@@ -281,6 +288,8 @@ class ImageLabel(QLabel):
         # TODO2 крок 5.4: хендли перспективи-кружечки
         if self._crop_ready and len(self._persp_points) == CORNER_COUNT:
             self._draw_persp_handles(painter)
+        # Підсвітка фокусного елемента (кружечок або кут рамки)
+        self._draw_focus_highlight(painter)
         if self._edit_mode and len(self._points) == CORNER_COUNT:
             # Лінії між точками
             pen = QPen(QColor(255, 255, 255, LINE_ALPHA), LINE_WIDTH, Qt.PenStyle.DashLine)
@@ -325,6 +334,9 @@ class ImageLabel(QLabel):
         self.unsetCursor()
         if self._crop_session_dirty:
             self._hover_hide_timer.start()
+        # Скидаємо фокус при виході курсора з віджета
+        self._focus_element = None
+        self._focus_index = -1
 
     def mouseMoveEvent(self, event):
         # TODO2 крок 5.6: перетягування кружечка перспективи (пріоритет над рамкою)
@@ -341,7 +353,10 @@ class ImageLabel(QLabel):
                     self._persp_detached[self._persp_drag_idx] = True
                     self._cancel_auto_contour_if_visible()
                 self._persp_points[self._persp_drag_idx] = self._snap_handle_to_edges(self._clamp_to_image(img_pt))
-                self._snap_crop_rect_to_detached()
+                # Кут кадрирування підлаштовується після того, як кружечок змінив місце.
+                # Якщо snapshot не задано (програмісне перетягування) — підлаштовуємо відразу.
+                if self._persp_drag_moved or self._persp_point_drag_snapshot is None:
+                    self._snap_crop_rect_to_detached()
                 self.update()
                 # Навмисно НЕ викликаємо _sync_linked_persp_points() тут:
                 # кружечок уже _persp_detached[i] = True, і синхронізація
@@ -370,6 +385,9 @@ class ImageLabel(QLabel):
             return
         # Hover-детекція (TODO2 крок 2)
         self._maybe_schedule_hover(event.pos())
+        # Визначаємо фокусний елемент для підсвітки (кружечок має пріоритет над кутом)
+        if not self._edit_mode:
+            self._compute_focus(event.pos())
 
     def mousePressEvent(self, event):
         if self._edit_mode:
@@ -396,6 +414,8 @@ class ImageLabel(QLabel):
                     self._persp_crop_rect_drag_snapshot = list(self._crop_rect)
                     self._persp_drag_idx = i
                     self._persp_drag_moved = False
+                    self._focus_element = 'circle'
+                    self._focus_index = i
                     self.update()
                     return
         # TODO2 крок 4.3: hit-test хендлів кадрування (тільки коли рамка готова)
@@ -407,6 +427,8 @@ class ImageLabel(QLabel):
                     self._crop_rect_drag_snapshot = list(self._crop_rect)
                     self._crop_drag_idx = i
                     self._crop_drag_moved = False
+                    self._focus_element = 'corner'
+                    self._focus_index = i
                     self.update()
                     return
             self._crop_drag_idx = -1
@@ -415,6 +437,10 @@ class ImageLabel(QLabel):
             self._auto_contour.is_visible()
             and self._auto_contour.contains(event.pos(), self._img_to_widget)
         )
+        # Якщо нічого не влучано — скидаємо фокус
+        if self._persp_drag_idx < 0 and self._crop_drag_idx < 0:
+            self._focus_element = None
+            self._focus_index = -1
 
     def mouseReleaseEvent(self, event):
         self._drag_idx = -1
@@ -458,6 +484,9 @@ class ImageLabel(QLabel):
                 self.clear_auto_contour()
         if self._edit_mode and len(self._points) == CORNER_COUNT:
             self.points_released.emit(list(self._points))
+        # Скидаємо фокус після завершення drag
+        self._focus_element = None
+        self._focus_index = -1
 
     # --- Внутрішнє ---
 
@@ -492,6 +521,28 @@ class ImageLabel(QLabel):
             self.crop_session_committed.emit()
             self._crop_session_dirty = False
         self.update()
+
+    def _compute_focus(self, cursor_pos: QPoint) -> None:
+        """Визначає фокусний елемент (кружечок або кут рамки) під курсором.
+
+        Кружечок має пріоритет. Зберігає результат у _focus_element / _focus_index
+        для використання при малюванні підсвітки.
+        """
+        if len(self._persp_points) != CORNER_COUNT or len(self._crop_rect) != CORNER_COUNT:
+            self._focus_element = None
+            self._focus_index = -1
+            return
+        circles_widget = [self._img_to_widget(p) for p in self._persp_points]
+        corners_widget = [self._img_to_widget(p) for p in self._crop_rect]
+        element, idx = persp_focus.get_focus_element(
+            cursor_pos,
+            circles_widget,
+            corners_widget,
+            PERSP_HANDLE_HIT_TOLERANCE + FOCUS_HIGHLIGHT_RADIUS_EXTRA,
+            CROP_HANDLE_HIT_TOLERANCE + FOCUS_HIGHLIGHT_RADIUS_EXTRA,
+        )
+        self._focus_element = element
+        self._focus_index = idx
 
     def _disable_hover(self):
         """Скидає hover-стан (при зміні зображення/placeholder)."""
@@ -688,6 +739,32 @@ class ImageLabel(QLabel):
             self._persp_guide_points(), self._img_to_widget,
         )
 
+    def _draw_focus_highlight(self, painter: QPainter) -> None:
+        """Малює підсвітку навколо фокусного елемента (кружечок або кут рамки).
+
+        Кружечок має пріоритет — якщо фокус на кружечку, підсвічуємо його.
+        Інакше, якщо фокус на куті рамки — підсвічуємо кут.
+        """
+        if self._focus_element is None or self._focus_index < 0:
+            return
+        if len(self._persp_points) != CORNER_COUNT or len(self._crop_rect) != CORNER_COUNT:
+            return
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        highlight_color = QColor(255, 255, 0, 180)  # жовтий напівпрозорий
+        if self._focus_element == 'circle':
+            pt = self._img_to_widget(self._persp_points[self._focus_index])
+            r = PERSP_HANDLE_RADIUS + FOCUS_HIGHLIGHT_RADIUS_EXTRA
+            pen = QPen(QColor(255, 255, 0), FOCUS_HIGHLIGHT_WIDTH)
+            painter.setPen(pen)
+            painter.drawEllipse(pt.x() - r, pt.y() - r, r * 2, r * 2)
+        elif self._focus_element == 'corner':
+            pt = self._img_to_widget(self._crop_rect[self._focus_index])
+            r = CROP_HANDLE_HIT_TOLERANCE + FOCUS_HIGHLIGHT_RADIUS_EXTRA
+            pen = QPen(QColor(255, 255, 0), FOCUS_HIGHLIGHT_WIDTH)
+            painter.setPen(pen)
+            painter.drawEllipse(pt.x() - r, pt.y() - r, r * 2, r * 2)
+
     def _persp_guide_points(self) -> list[QPoint]:
         return preview_draw.persp_guide_points(
             self._crop_rect, self._persp_points, self._persp_detached, self._img_to_widget,
@@ -739,8 +816,7 @@ class ImageLabel(QLabel):
         rect[share_x] = QPoint(new_x, rect[share_x].y())
 
         self._crop_rect = rect
-        # TODO2 крок 5.8: «прив'язані» кружечки слідують за рухом рамки в реальному часі
-        self._sync_linked_persp_points()
+        # Кружечки перспективи залишаються на місці при перетягуванні кута рамки.
         self.update()
         self.crop_rect_changed.emit(list(self._crop_rect))
 
